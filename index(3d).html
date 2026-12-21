@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tie — Discord Bot &amp; Chess Arena</title>
+  <meta name="description" content="Official 3D website for Tie Discord bot: news automation, synchronized chess arena, announcements, Tie AI chat, welcome cards, and Colorz reaction roles." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #090b10;
+      --surface: #11151d;
+      --surface-2: #181e29;
+      --border: rgba(255,255,255,0.08);
+      --border-strong: rgba(255,255,255,0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --gold: #d9a441;
+      --gold-hover: #e5b352;
+      --discord: #5865f2;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--text); }
+    body {
+      margin: 0;
+      font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, .font-display { font-family: "Outfit", "Plus Jakarta Sans", sans-serif; }
+    code, .font-mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+    .container { max-width: 1320px; margin: 0 auto; padding: 0 24px; }
+    .header {
+      position: sticky; top: 0; z-index: 50;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      display: flex; align-items: center; justify-content: space-between; gap: 32px; height: 64px;
+    }
+    .brand { font-family: "Outfit", sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .nav { display: flex; align-items: center; gap: 24px; font-size: 14px; font-weight: 500; color: var(--muted); }
+    .nav a:hover { color: #fff; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 18px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      border: 1px solid transparent; transition: background 160ms, border-color 160ms, color 160ms;
+      white-space: nowrap;
+    }
+    .btn-gold { background: var(--gold); color: #090b10; }
+    .btn-gold:hover { background: var(--gold-hover); }
+    .btn-discord { background: var(--discord); color: #fff; }
+    .btn-discord:hover { background: #4752c4; }
+    .btn-ghost { background: rgba(255,255,255,0.06); color: #fff; border-color: rgba(255,255,255,0.1); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.12); }
+    .btn-white { background: #fff; color: #090b10; }
+    .btn-white:hover { background: #e2e8f0; }
+
+    /* Hero */
+    .hero { padding: 48px 0 56px; }
+    .hero-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 48px; align-items: center; }
+    .kicker { font-size: 12px; font-weight: 600; color: var(--gold); margin: 0 0 12px; }
+    .hero h1 {
+      margin: 0; font-size: clamp(2.3rem, 4.3vw, 3.8rem); line-height: 1.06;
+      letter-spacing: -0.025em; font-weight: 600; color: #fff; text-wrap: balance;
+    }
+    .hero-copy { color: var(--muted); font-size: 16px; line-height: 1.65; margin: 20px 0 0; max-width: 520px; }
+    .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
+    .hero-meta {
+      margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      font-size: 12px; color: var(--muted);
+    }
+    .hero-meta a:hover { color: var(--gold); }
+
+    .scene-card {
+      position: relative; height: 500px; border-radius: 16px;
+      border: 1px solid var(--border); background: var(--bg); overflow: hidden;
+    }
+    #tie-canvas-mount { width: 100%; height: 100%; cursor: grab; }
+    #tie-canvas-mount:active { cursor: grabbing; }
+    .scene-dock {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 4px; padding: 6px;
+      background: rgba(15,19,28,0.95); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px; max-width: 94%; z-index: 10;
+    }
+    .scene-btn {
+      padding: 6px 12px; border-radius: 8px; border: 0; background: transparent;
+      color: #cbd5e1; font-size: 12px; font-weight: 500; white-space: nowrap;
+    }
+    .scene-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .scene-btn.active { background: var(--gold); color: #090b10; }
+
+    /* Stats Strip */
+    .stats {
+      margin-top: 44px; display: grid; grid-template-columns: repeat(4, 1fr);
+      border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    }
+    .stat { padding: 20px 24px; border-right: 1px solid var(--border); }
+    .stat:last-child { border-right: 0; }
+    .stat-val { font-family: "Outfit", sans-serif; font-size: 30px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+    .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    /* Sections */
+    .section { padding: 68px 0; border-top: 1px solid var(--border); scroll-margin-top: 72px; }
+    .section-head { max-width: 680px; margin-bottom: 36px; }
+    .section h2 { margin: 0; font-size: clamp(1.9rem, 3vw, 2.5rem); font-weight: 600; letter-spacing: -0.02em; color: #fff; }
+    .section-sub { color: var(--muted); font-size: 15px; line-height: 1.6; margin-top: 10px; }
+
+    /* Features Bento */
+    .features-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 26px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .card:hover { border-color: var(--border-strong); }
+    .card.wide { grid-column: span 2; }
+    .card-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+    .card h3 { margin: 0; font-size: 22px; font-weight: 600; color: #fff; }
+    .card p { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 10px 0 0; }
+    .highlights { list-style: none; padding: 16px 0 0; margin: 18px 0 0; border-top: 1px solid rgba(255,255,255,0.06); display: grid; gap: 8px; }
+    .highlights li { font-size: 13.5px; color: #cbd5e1; display: flex; gap: 10px; align-items: flex-start; }
+    .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--gold); margin-top: 7px; flex-shrink: 0; }
+    .card-foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.06); }
+    .link-gold { color: var(--gold); font-size: 13px; font-weight: 600; }
+    .link-gold:hover { color: #f2c873; }
+
+    /* Commands */
+    .cmd-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+    .search-input {
+      width: 100%; max-width: 380px; padding: 10px 14px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border); color: #fff; font-size: 14px;
+    }
+    .search-input:focus { outline: none; border-color: rgba(217,164,65,0.6); }
+    .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+    .seg-btn {
+      padding: 6px 12px; border: 0; border-radius: 7px; background: transparent;
+      color: var(--muted); font-size: 12px; font-weight: 600;
+    }
+    .seg-btn.active { background: var(--gold); color: #090b10; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .chip {
+      padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface); color: #cbd5e1; font-size: 12px; font-weight: 500;
+    }
+    .chip.active { background: #fff; color: #090b10; border-color: #fff; }
+    .table-wrap { border-radius: 16px; border: 1px solid var(--border); background: var(--surface); overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 680px; text-align: left; }
+    th { padding: 14px 20px; font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+    td { padding: 13px 20px; font-size: 13.5px; color: #cbd5e1; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
+    tr:last-child td { border-bottom: 0; }
+    .cmd-name { color: #f4d28b; font-family: "JetBrains Mono", monospace; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+    .cmd-usage { color: #64748b; font-family: "JetBrains Mono", monospace; font-size: 11.5px; margin-top: 2px; }
+    .copy-mini {
+      padding: 6px 10px; border-radius: 7px; border: 0; background: rgba(255,255,255,0.06);
+      color: #e2e8f0; font-size: 12px; font-weight: 500;
+    }
+    .copy-mini:hover { background: rgba(255,255,255,0.12); }
+
+    /* Announcements */
+    .announce-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 24px; }
+    .field-lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
+    .field {
+      width: 100%; padding: 9px 12px; border-radius: 9px; background: var(--bg);
+      border: 1px solid var(--border); color: #fff; font-size: 13.5px; font-family: inherit;
+    }
+    .field:focus { outline: none; border-color: rgba(217,164,65,0.6); }
+    .discord-box { border-radius: 16px; border: 1px solid var(--border); background: #1e1f22; overflow: hidden; display: flex; flex-direction: column; }
+    .discord-head { padding: 12px 20px; background: #2b2d31; border-bottom: 1px solid rgba(0,0,0,0.3); font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; }
+    .discord-body { padding: 28px; flex: 1; display: flex; align-items: center; }
+    .discord-embed {
+      background: #2b2d31; border-radius: 8px; padding: 18px 20px; max-width: 560px; width: 100%;
+      box-shadow: inset 4px 0 0 #d9a441;
+    }
+    .swatch { width: 26px; height: 26px; border-radius: 7px; border: 2px solid transparent; }
+    .swatch.active { border-color: #fff; }
+
+    /* Contact */
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    .mono-url { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #64748b; word-break: break-all; margin-top: 10px; }
+
+    /* Modal */
+    .modal-back {
+      position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.78);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-back.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 500px; background: var(--surface);
+      border: 1px solid var(--border-strong); border-radius: 16px; padding: 26px;
+    }
+
+    footer { border-top: 1px solid var(--border); padding: 32px 0; }
+    .foot-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; font-size: 12.5px; color: var(--muted); }
+    .foot-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    .foot-links a:hover { color: #fff; }
+
+    @media (max-width: 980px) {
+      .hero-grid, .announce-grid, .two-col { grid-template-columns: 1fr; }
+      .features-grid { grid-template-columns: 1fr; }
+      .card.wide { grid-column: span 1; }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .stat:nth-child(2) { border-right: 0; }
+      .nav { display: none; }
+      .scene-card { height: 380px; }
+    }
+  </style>
+</head>
+<body>
+  <script>
+    // Automatically forward Discord ?game=... match links straight to the live Chess Arena
+    (function () {
+      const p = new URLSearchParams(window.location.search);
+      if (p.get('game')) {
+        window.location.replace('/chess.html' + window.location.search + window.location.hash);
+      }
+    })();
+  </script>
+
+  <header class="header">
+    <div class="container header-inner">
+      <a href="#top" class="brand">Tie</a>
+      <nav class="nav">
+        <a href="#features">Features</a>
+        <a href="#commands">Commands</a>
+        <a href="#announcements">Announcements</a>
+        <a href="/chess.html">Chess</a>
+        <a href="#contact">Contact</a>
+      </nav>
+      <a href="/chess.html" class="btn btn-gold">Play Chess</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="container hero">
+      <div class="hero-grid">
+        <div>
+          <p class="kicker">Discord Bot &amp; Web Arena</p>
+          <h1>Everything your Discord server needs, built cleanly in Tie</h1>
+          <p class="hero-copy">
+            Automated breaking news with AI summaries, synchronized Discord and browser chess, polished server announcements, Tie AI chat, custom welcome cards, and self-serve Colorz roles.
+          </p>
+          <div class="hero-actions">
+            <button type="button" id="heroInviteBtn" class="btn btn-gold">Add to Your Server</button>
+            <a href="/chess.html" class="btn btn-ghost">Play Chess Arena</a>
+            <a href="#commands" style="font-size:14px;font-weight:500;color:#cbd5e1;padding:10px 8px;">Commands &rarr;</a>
+          </div>
+          <div class="hero-meta">
+            <span>Created by <a href="#contact" class="font-mono" style="color:#e2e8f0;">@no0b_legend</a></span>
+            <span>&middot;</span>
+            <a href="https://discord.gg/aS7swZmTd" target="_blank" rel="noopener noreferrer">Owner Server &#8599;</a>
+            <span>&middot;</span>
+            <a href="https://discord.gg/Ez3PZXcvU" target="_blank" rel="noopener noreferrer">Promoted Server &#8599;</a>
+          </div>
+        </div>
+
+        <div class="scene-card">
+          <div id="tie-canvas-mount"></div>
+          <div class="scene-dock">
+            <button type="button" class="scene-btn active" data-preset="overview">Overview</button>
+            <button type="button" class="scene-btn" data-preset="king">King</button>
+            <button type="button" class="scene-btn" data-preset="board">Board</button>
+            <button type="button" class="scene-btn" data-preset="emblem">Emblem</button>
+            <button type="button" class="scene-btn" id="toggleRotBtn">Pause</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="stat-val" id="statFeatures">7</div><div class="stat-lbl">Core server modules</div></div>
+        <div class="stat"><div class="stat-val" id="statSlash">0</div><div class="stat-lbl">Slash commands</div></div>
+        <div class="stat"><div class="stat-val" id="statPrefix">0</div><div class="stat-lbl">Prefix shortcuts</div></div>
+        <div class="stat"><div class="stat-val">1v1 / AI</div><div class="stat-lbl">Live Discord + web chess</div></div>
+      </div>
+    </section>
+
+    <section id="features" class="container section">
+      <div class="section-head">
+        <p class="kicker">Bot Features</p>
+        <h2>Modular tools designed for active Discord communities</h2>
+        <p class="section-sub">Every system works independently with clean English embeds, fast controls, and zero music or copyright-risk features.</p>
+      </div>
+      <div id="featuresGrid" class="features-grid"></div>
+    </section>
+
+    <section id="commands" class="container section">
+      <div class="section-head">
+        <p class="kicker">Command Reference</p>
+        <h2>Every slash and prefix command in one place</h2>
+        <p class="section-sub">Filter by category, switch between slash and prefix syntax, or copy any command directly into Discord.</p>
+      </div>
+      <div class="cmd-toolbar">
+        <input type="text" id="cmdSearch" class="search-input" placeholder="Search /game, !news, announcement..." />
+        <div class="seg">
+          <button type="button" class="seg-btn active" data-kind="all">All Syntax</button>
+          <button type="button" class="seg-btn" data-kind="slash">Slash /</button>
+          <button type="button" class="seg-btn" data-kind="prefix">Prefix !</button>
+        </div>
+      </div>
+      <div id="catChips" class="chips"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th style="width:240px;">Command</th><th>Description</th><th style="width:180px;">Category &amp; Access</th><th style="width:90px;text-align:right;">Copy</th></tr>
+          </thead>
+          <tbody id="cmdBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="announcements" class="container section">
+      <div class="section-head">
+        <p class="kicker">Announcements Studio</p>
+        <h2>Preview server announcements before posting</h2>
+        <p class="section-sub">Draft clean announcements for Tie&rsquo;s <code>/announcement</code> and <code>/anaunsment</code> commands with selective pings.</p>
+      </div>
+      <div id="presetTabs" class="chips"></div>
+      <div class="announce-grid">
+        <div class="card" style="gap:14px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <div><label class="field-lbl">Channel</label><input id="annChannel" class="field" /></div>
+            <div>
+              <label class="field-lbl">Role Ping</label>
+              <select id="annMention" class="field">
+                <option value="">No ping</option>
+                <option value="@everyone">@everyone</option>
+                <option value="@Members">@Members</option>
+                <option value="@Events">@Events</option>
+                <option value="@Chess">@Chess</option>
+              </select>
+            </div>
+          </div>
+          <div><label class="field-lbl">Title</label><input id="annTitle" class="field" /></div>
+          <div><label class="field-lbl">Announcement Text</label><textarea id="annBody" rows="4" class="field" style="resize:none;"></textarea></div>
+          <div>
+            <span class="field-lbl">Embed Accent</span>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="swatch active" data-hex="#d9a441" style="background:#d9a441;" aria-label="Gold"></button>
+              <button type="button" class="swatch" data-hex="#5865f2" style="background:#5865f2;" aria-label="Discord Blue"></button>
+              <button type="button" class="swatch" data-hex="#22c55e" style="background:#22c55e;" aria-label="Emerald"></button>
+              <button type="button" class="swatch" data-hex="#e11d48" style="background:#e11d48;" aria-label="Rose"></button>
+            </div>
+          </div>
+          <button type="button" id="copyAnnBtn" class="btn btn-white" style="width:100%;margin-top:6px;">Copy announcement draft</button>
+        </div>
+
+        <div class="discord-box">
+          <div class="discord-head"><span id="prevChan"># announcements</span><span style="font-size:12px;color:#94a3b8;font-weight:400;">Live Preview</span></div>
+          <div class="discord-body">
+            <div style="display:flex;gap:14px;width:100%;align-items:flex-start;">
+              <div style="width:40px;height:40px;border-radius:50%;background:#0e1117;border:1px solid rgba(255,255,255,0.1);display:flex;align-items:center;justify-content:center;font-family:Outfit,sans-serif;font-weight:700;color:#d9a441;flex-shrink:0;">T</div>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:14px;">
+                  <strong style="color:#fff;">Tie</strong>
+                  <span style="background:#5865f2;color:#fff;font-size:10px;padding:2px 5px;border-radius:4px;font-weight:700;">APP</span>
+                  <span style="color:#94a3b8;font-size:12px;">Today at 8:00 PM</span>
+                </div>
+                <div id="prevMention" style="display:inline-block;background:rgba(88,101,242,0.25);color:#c9cdfb;padding:2px 6px;border-radius:4px;font-size:13px;font-weight:600;margin-bottom:8px;">@everyone</div>
+                <div id="prevEmbed" class="discord-embed">
+                  <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;">Server Announcement</div>
+                  <h3 id="prevTitle" style="margin:0 0 8px;color:#fff;font-size:18px;">Weekend Tie Chess Cup</h3>
+                  <p id="prevBody" style="margin:0;color:#e2e8f0;font-size:14px;line-height:1.55;white-space:pre-wrap;"></p>
+                  <div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.06);display:flex;justify-content:space-between;font-size:12px;color:#94a3b8;">
+                    <span>Posted via Tie Bot</span><span>/announcement</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="container section">
+      <div class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;padding:34px;">
+        <div style="max-width:640px;">
+          <p class="kicker">Interactive Game</p>
+          <h2>Play synchronized Tie Chess directly in your browser</h2>
+          <p class="section-sub">Challenge a friend 1v1, practice against AI, or sync your Discord <code>/game</code> match directly on the live board.</p>
+        </div>
+        <a href="/chess.html" class="btn btn-gold">Play Chess Now</a>
+      </div>
+    </section>
+
+    <section id="contact" class="container section">
+      <div class="two-col">
+        <div class="card">
+          <div>
+            <p class="kicker">Creator Contact</p>
+            <h2>Reach the bot &amp; web creator on Discord</h2>
+            <p class="section-sub">Need help inviting Tie, configuring automated news channels, customizing welcomes, or requesting a new feature? Message directly on Discord.</p>
+          </div>
+          <div style="margin-top:28px;padding-top:20px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
+            <div>
+              <div style="font-size:12px;color:var(--muted);">Discord Handle</div>
+              <div class="font-mono" style="font-size:18px;font-weight:600;color:#fff;">@no0b_legend</div>
+            </div>
+            <button type="button" id="copyHandleBtn" class="btn btn-gold">Copy @no0b_legend</button>
+          </div>
+        </div>
+
+        <div class="card" style="gap:14px;">
+          <div>
+            <h3>Quick DM Draft</h3>
+            <p style="font-size:13.5px;color:var(--muted);margin-top:4px;">Write a quick message and copy it to paste into Discord.</p>
+          </div>
+          <div>
+            <label class="field-lbl" for="dmText">Message</label>
+            <textarea id="dmText" rows="4" class="field" placeholder="Tell me about your server or what you want to set up..." style="resize:none;"></textarea>
+          </div>
+          <button type="button" id="copyDmBtn" class="btn btn-ghost" style="width:100%;">Copy message for @no0b_legend</button>
+        </div>
+      </div>
+
+      <div class="two-col" style="margin-top:24px;">
+        <div class="card">
+          <div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Server Owner &middot; Contact Hub</div>
+            <h3>Server Owner Discord</h3>
+            <p>Connect directly with the server owner for support, bot invite access, partnerships, and feedback on Tie.</p>
+            <div class="mono-url">https://discord.gg/aS7swZmTd</div>
+          </div>
+          <div class="card-foot" style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="https://discord.gg/aS7swZmTd" target="_blank" rel="noopener noreferrer" class="btn btn-discord">Join Owner Server &#8599;</a>
+            <button type="button" class="btn btn-ghost" data-copy="https://discord.gg/aS7swZmTd">Copy invite</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Promoted Server &middot; Owner role (not original owner)</div>
+            <h3>Featured Community Server</h3>
+            <p>Check out this promoted Discord community featuring Tie. Transparency note: I hold the Owner role here, though I am not the original founding owner.</p>
+            <div class="mono-url">https://discord.gg/Ez3PZXcvU</div>
+          </div>
+          <div class="card-foot" style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="https://discord.gg/Ez3PZXcvU" target="_blank" rel="noopener noreferrer" class="btn btn-gold">Join Promoted Server &#8599;</a>
+            <button type="button" class="btn btn-ghost" data-copy="https://discord.gg/Ez3PZXcvU">Copy invite</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>
+        <div class="brand" style="font-size:17px;">Tie</div>
+        <div style="margin-top:4px;">Creator on Discord: <strong class="font-mono" style="color:#e2e8f0;">@no0b_legend</strong></div>
+      </div>
+      <div class="foot-links">
+        <a href="#features">Features</a>
+        <a href="#commands">Commands</a>
+        <a href="#announcements">Announcements</a>
+        <a href="/chess.html">Chess Arena</a>
+        <button type="button" id="footInviteBtn" style="background:none;border:0;color:var(--gold);font-weight:600;font-size:12.5px;padding:0;">Add to Server</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Add to Your Server Modal -->
+  <div id="inviteModal" class="modal-back" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px;">
+        <div>
+          <p class="kicker" style="margin:0 0 4px;">Bot Invite</p>
+          <h3 style="margin:0;font-size:22px;color:#fff;">Add Tie to your Discord server</h3>
+        </div>
+        <button type="button" id="closeModalBtn" style="background:none;border:0;color:#94a3b8;font-size:20px;line-height:1;">&times;</button>
+      </div>
+      <p style="font-size:13.5px;color:var(--muted);line-height:1.55;margin:0 0 14px;">
+        Paste the bot Application Client ID (17&ndash;20 digits) or OAuth2 invite URL below, or set <code>VITE_DISCORD_CLIENT_ID</code> in Render env vars to open Discord directly.
+      </p>
+      <label class="field-lbl" for="clientIdInput">Discord Application ID or OAuth2 URL</label>
+      <input id="clientIdInput" class="field font-mono" placeholder="e.g. 123456789012345678" />
+      <div id="inviteResult" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
+  <script>
+    const FEATURES = [{"index":"01","id":"news","category":"news","title":"News & Weather Hub","summary":"Automated breaking news embeds with topic detection, reading time, high-resolution artwork, and relative timestamps delivered directly to your configured channel.","highlights":["Translate, AI Summary, and Hinglish summary buttons on every article card","Save to DM, Related Stories, Discuss thread, and Quick Poll actions","Public keyword search, country feeds, trending headlines, and personal alerts"],"span":"wide"},{"index":"02","id":"chess","category":"chess","title":"Tie Chess Arena","summary":"Start a synchronized chess match directly in Discord or continue on the interactive website board with automatic move syncing and public standings.","highlights":["Play 1v1 against friends or challenge the built-in AI opponent","Choose Discord-native or live browser board inside the same /game flow","Track community rankings with /leaderboard and !lb"],"span":"normal"},{"index":"03","id":"announcements","category":"announcements","title":"Announcements Studio","summary":"Publish polished server announcements with animated emojis, target channel selection, and selective role or everyone mentions from one command.","highlights":["Supports /announcement, /anaunsment, and prefix shortcuts","Optional role ping or @everyone control without clutter","Live preview composer included right below to draft messages"],"span":"normal"},{"index":"04","id":"ai","category":"ai","title":"Tie AI Chat","summary":"Dedicated idle-chat companion and on-demand assistant with rotating AI providers, configurable conversation styles, and fast technical help.","highlights":["Switch conversation modes and providers per server with /set ai","Ask questions, explain concepts, debug code, summarize, or translate","Built-in jokes, roasts, and quick conversation reset controls"],"span":"wide"},{"index":"05","id":"welcome","category":"community","title":"Welcome & Server Boosts","summary":"Unified Main and Mini welcome embeds with optional top or bottom GIF banners, top-right member avatar, and dedicated Server Boost Thank You cards.","highlights":["Custom titles, messages, GIFs, footers, and live test previews","Independent Main and Mini welcome channel routing","Clean Server Boost thank-you cards with optional top mention"],"span":"normal"},{"index":"06","id":"colorroles","category":"community","title":"Colorz Reaction Roles","summary":"Self-serve color role panels with automatic removal of previous colors, custom flame emoji bindings, and instant permission diagnostics.","highlights":["Post the complete Get your Colorz panel with one command","Bind or update custom emojis and roles on existing messages","Built-in hierarchy and permission checker prevents silent failures"],"span":"normal"},{"index":"07","id":"help","category":"utility","title":"Interactive Help Center","summary":"An open, visual Help Center accessible to every member with category dropdowns, quick-jump buttons, and clear English command explanations.","highlights":["Hero robot banner on the Home view with clean category sub-pages","Open to all server members via /help, !help, !cmds, and !commands","Includes safe slash command sync and server usage statistics"],"span":"wide"}];
+    const COMMANDS = [{"name":"/news","usage":"/news","kind":"slash","category":"news","description":"Show the latest curated news articles.","access":"Everyone"},{"name":"/latest","usage":"/latest","kind":"slash","category":"news","description":"Fetch the single newest headline available.","access":"Everyone"},{"name":"/trending","usage":"/trending","kind":"slash","category":"news","description":"Display one currently trending news story.","access":"Everyone"},{"name":"/search","usage":"/search query:<keyword>","kind":"slash","category":"news","description":"Search news articles by keyword or topic.","access":"Everyone"},{"name":"/countrynews","usage":"/countrynews country:<name>","kind":"slash","category":"news","description":"Get the latest headlines from a selected country.","access":"Everyone"},{"name":"/translate","usage":"/translate","kind":"slash","category":"news","description":"Translate a news article into another language.","access":"Everyone"},{"name":"/saved","usage":"/saved","kind":"slash","category":"news","description":"View your personal saved news bookmarks.","access":"Everyone"},{"name":"/alerts","usage":"/alerts","kind":"slash","category":"news","description":"Configure or disable personal news alerts.","access":"Everyone"},{"name":"/sources","usage":"/sources","kind":"slash","category":"news","description":"List all configured news feed sources.","access":"Everyone"},{"name":"/testnews","usage":"/testnews","kind":"slash","category":"news","description":"Send a test news embed into the current channel.","access":"Admin"},{"name":"/set news channel","usage":"/set news channel","kind":"slash","category":"news","description":"Choose the automatic news delivery channel.","access":"Admin"},{"name":"/show news channel","usage":"/show news channel","kind":"slash","category":"news","description":"Check the active automatic news channel.","access":"Admin"},{"name":"/reset news channel","usage":"/reset news channel","kind":"slash","category":"news","description":"Remove the automatic news channel setting.","access":"Admin"},{"name":"!news","usage":"!news [topic]","kind":"prefix","category":"news","description":"Fetch the latest news articles directly in chat.","access":"Everyone"},{"name":"!latest","usage":"!latest","kind":"prefix","category":"news","description":"Post the newest breaking headline in chat.","access":"Everyone"},{"name":"!search news","usage":"!search news <keyword>","kind":"prefix","category":"news","description":"Search news articles using a keyword.","access":"Everyone"},{"name":"!country news","usage":"!country news <country>","kind":"prefix","category":"news","description":"Get top news stories from a specific country.","access":"Everyone"},{"name":"!save","usage":"!save","kind":"prefix","category":"news","description":"Save a news article to your reading list.","access":"Everyone"},{"name":"!saved","usage":"!saved","kind":"prefix","category":"news","description":"Open your list of saved articles.","access":"Everyone"},{"name":"/game","usage":"/game","kind":"slash","category":"chess","description":"Start Tie Chess: pick 1v1 or 1vAI, then Discord or Website.","access":"Everyone"},{"name":"/leaderboard","usage":"/leaderboard","kind":"slash","category":"chess","description":"Post the public Tie Chess Arena leaderboard in the channel.","access":"Everyone"},{"name":"!lb","usage":"!lb","kind":"prefix","category":"chess","description":"Quick shortcut to display the chess leaderboard.","access":"Everyone"},{"name":"!leaderboard","usage":"!leaderboard","kind":"prefix","category":"chess","description":"Display current chess arena rankings in chat.","access":"Everyone"},{"name":"/announcement","usage":"/announcement","kind":"slash","category":"announcements","description":"Send an announcement with animated emojis, channel picker, and optional role ping.","access":"Admin"},{"name":"/anaunsment","usage":"/anaunsment","kind":"slash","category":"announcements","description":"Quick alias for /announcement with the same rich embed composer.","access":"Admin"},{"name":"!announcement","usage":"!announcement <message>","kind":"prefix","category":"announcements","description":"Publish an announcement from chat.","access":"Admin"},{"name":"!announce","usage":"!announce <message>","kind":"prefix","category":"announcements","description":"Short prefix alias to publish an announcement.","access":"Admin"},{"name":"!anaunsment","usage":"!anaunsment <message>","kind":"prefix","category":"announcements","description":"Alias prefix command to post an announcement.","access":"Admin"},{"name":"/set ai chat","usage":"/set ai chat","kind":"slash","category":"ai","description":"Assign the channel for Tie AI idle conversations.","access":"Admin"},{"name":"/set ai provider","usage":"/set ai provider","kind":"slash","category":"ai","description":"Select the active AI provider for this server.","access":"Admin"},{"name":"/set ai mode","usage":"/set ai mode","kind":"slash","category":"ai","description":"Choose Tie AI conversation personality and style.","access":"Admin"},{"name":"/show ai chat","usage":"/show ai chat","kind":"slash","category":"ai","description":"Inspect the configured Tie AI chat channel.","access":"Admin"},{"name":"/show ai provider","usage":"/show ai provider","kind":"slash","category":"ai","description":"Show which AI provider is currently active.","access":"Admin"},{"name":"/show ai mode","usage":"/show ai mode","kind":"slash","category":"ai","description":"Display Tie AI current conversation style.","access":"Admin"},{"name":"!ask","usage":"!ask <question>","kind":"prefix","category":"ai","description":"Ask Tie AI any question and receive a direct reply.","access":"Everyone"},{"name":"!code","usage":"!code <prompt>","kind":"prefix","category":"ai","description":"Generate or debug code snippets with Tie AI.","access":"Everyone"},{"name":"!explain","usage":"!explain <topic>","kind":"prefix","category":"ai","description":"Break down any topic into plain, clear language.","access":"Everyone"},{"name":"!summarize","usage":"!summarize <text>","kind":"prefix","category":"ai","description":"Condense long text into a crisp summary.","access":"Everyone"},{"name":"!translate","usage":"!translate <text>","kind":"prefix","category":"ai","description":"Translate text quickly inside your channel.","access":"Everyone"},{"name":"!personality","usage":"!personality","kind":"prefix","category":"ai","description":"View or adjust Tie AI personality style.","access":"Everyone"},{"name":"!joke","usage":"!joke","kind":"prefix","category":"ai","description":"Generate a fresh joke for the server.","access":"Everyone"},{"name":"!roast","usage":"!roast [@user]","kind":"prefix","category":"ai","description":"Drop a playful AI roast in chat.","access":"Everyone"},{"name":"!resetchat","usage":"!resetchat","kind":"prefix","category":"ai","description":"Clear current Tie AI conversation context.","access":"Everyone"},{"name":"!aboutai","usage":"!aboutai","kind":"prefix","category":"ai","description":"Show overview details about Tie AI.","access":"Everyone"},{"name":"!aihelp","usage":"!aihelp","kind":"prefix","category":"ai","description":"Display all Tie AI prefix commands.","access":"Everyone"},{"name":"/colorroles post","usage":"/colorroles post","kind":"slash","category":"community","description":"Post the Get your Colorz auto-remove reaction role panel.","access":"Admin"},{"name":"/colorroles add","usage":"/colorroles add","kind":"slash","category":"community","description":"Bind or update a custom emoji and role on an existing panel.","access":"Admin"},{"name":"/colorroles remove","usage":"/colorroles remove","kind":"slash","category":"community","description":"Remove an emoji-role binding from a reaction panel.","access":"Admin"},{"name":"/colorroles check","usage":"/colorroles check","kind":"slash","category":"community","description":"Verify bot permissions, role hierarchy, and matched emojis.","access":"Admin"},{"name":"/welcome channel","usage":"/welcome channel","kind":"slash","category":"community","description":"Set the Main or Mini welcome channel.","access":"Admin"},{"name":"/welcome text","usage":"/welcome text","kind":"slash","category":"community","description":"Customize welcome text, optional top GIF, and bottom GIF.","access":"Admin"},{"name":"/welcome show","usage":"/welcome show","kind":"slash","category":"community","description":"Inspect Main and Mini welcome settings.","access":"Admin"},{"name":"/welcome reset","usage":"/welcome reset","kind":"slash","category":"community","description":"Disable or clear a welcome channel configuration.","access":"Admin"},{"name":"/test welcome","usage":"/test welcome","kind":"slash","category":"community","description":"Send a live preview of Main, Mini, or Both welcomes.","access":"Admin"},{"name":"/boost channel","usage":"/boost channel","kind":"slash","category":"community","description":"Choose the channel for Server Boost Thank You messages.","access":"Admin"},{"name":"/boost text","usage":"/boost text","kind":"slash","category":"community","description":"Customize boost title, message, GIF banner, and footer.","access":"Admin"},{"name":"/boost show","usage":"/boost show","kind":"slash","category":"community","description":"Preview the active Server Boost Thank You embed.","access":"Admin"},{"name":"/boost reset","usage":"/boost reset","kind":"slash","category":"community","description":"Turn off automatic Server Boost messages.","access":"Admin"},{"name":"/boost test","usage":"/boost test","kind":"slash","category":"community","description":"Send a test Server Boost Thank You embed.","access":"Admin"},{"name":"/tie ping","usage":"/tie ping user:<@member>","kind":"slash","category":"community","description":"Playfully ping a member in the channel.","access":"Everyone"},{"name":"!colorroles post","usage":"!colorroles post","kind":"prefix","category":"community","description":"Post the auto-remove Colorz reaction role panel.","access":"Admin"},{"name":"!colorz post","usage":"!colorz post","kind":"prefix","category":"community","description":"Short alias to deploy the Colorz panel.","access":"Admin"},{"name":"/help","usage":"/help","kind":"slash","category":"utility","description":"Open the interactive Tie Bot Help Center for everyone.","access":"Everyone"},{"name":"/ping","usage":"/ping","kind":"slash","category":"utility","description":"Check live bot response latency.","access":"Everyone"},{"name":"/stats","usage":"/stats","kind":"slash","category":"utility","description":"View global Bless News activity statistics.","access":"Everyone"},{"name":"/statics","usage":"/statics","kind":"slash","category":"utility","description":"Inspect admin-only usage statistics for this server.","access":"Admin"},{"name":"/test-bot","usage":"/test-bot","kind":"slash","category":"utility","description":"Make Tie introduce itself in the main channel.","access":"Admin"},{"name":"!help","usage":"!help","kind":"prefix","category":"utility","description":"Open the visual Help Center with dropdown categories.","access":"Everyone"},{"name":"!cmds","usage":"!cmds","kind":"prefix","category":"utility","description":"Alias for opening the Help Center command menu.","access":"Everyone"},{"name":"!commands","usage":"!commands","kind":"prefix","category":"utility","description":"Alias listing all available Tie commands.","access":"Everyone"},{"name":"!helpai","usage":"!helpai","kind":"prefix","category":"utility","description":"Open Help Center guidance focused on Tie AI.","access":"Everyone"},{"name":"!sync","usage":"!sync","kind":"prefix","category":"utility","description":"Run a 50240-safe global slash command sync.","access":"Admin"}];
+    const PRESETS = [{"id":"tournament","label":"Chess Tournament","channel":"#announcements","mention":"@everyone","title":"Weekend Tie Chess Cup","body":"Signups are now open for Saturday’s 1v1 knockout bracket. Run /game to practice against AI or challenge a rival directly inside Discord or the web arena. Top three players earn featured spots on /leaderboard.","accent":"#d9a441"},{"id":"update","label":"Bot Update","channel":"#bot-updates","mention":"@Members","title":"Tie Help Center & News Refresh","body":"The Help Center is now open to every member with cleaner category pages and quick navigation buttons. News cards now feature wider layouts, AI summaries, Hinglish mode, and one-click Save to DM.","accent":"#5865f2"},{"id":"boost","label":"Server Event","channel":"#events","mention":"@Events","title":"Community Game Night","body":"Join us tonight at 8:00 PM for live chess matches, breaking-news trivia with Tie AI, and fresh Colorz roles. Need help setting up a match? Type /help in any channel.","accent":"#22c55e"}];
+    const PERMS = '309506600000';
+    const OWNER_URL = 'https://discord.gg/aS7swZmTd';
+    const CREATOR = '@no0b_legend';
+    let serverConfiguredInvite = '';
+
+    fetch('/api/config').then(r => r.ok ? r.json() : null).then(d => {
+      if (d && d.inviteUrl) serverConfiguredInvite = d.inviteUrl;
+    }).catch(() => {});
+
+    document.getElementById('statFeatures').textContent = String(FEATURES.length);
+    document.getElementById('statSlash').textContent = String(COMMANDS.filter(c => c.kind === 'slash').length);
+    document.getElementById('statPrefix').textContent = String(COMMANDS.filter(c => c.kind === 'prefix').length);
+
+    // Features
+    document.getElementById('featuresGrid').innerHTML = FEATURES.map(f => `
+      <article class="card ${f.span === 'wide' ? 'wide' : ''}">
+        <div>
+          <div class="card-top"><span class="font-mono" style="color:var(--gold);">${f.index}</span><span style="text-transform:capitalize;">${f.category}</span></div>
+          <h3>${f.title}</h3>
+          <p>${f.summary}</p>
+          <ul class="highlights">${f.highlights.map(h => `<li><span class="dot"></span><span>${h}</span></li>`).join('')}</ul>
+        </div>
+        <div class="card-foot">
+          ${f.id === 'chess'
+            ? '<a class="link-gold" href="/chess.html">Open live Chess Arena &rarr;</a>'
+            : f.id === 'announcements'
+            ? '<a class="link-gold" href="#announcements">Try announcement preview &rarr;</a>'
+            : `<a class="link-gold" style="color:#cbd5e1;" href="#commands">View ${f.category} commands &rarr;</a>`}
+        </div>
+      </article>
+    `).join('');
+
+    // Commands
+    const cats = ['all', 'news', 'chess', 'announcements', 'ai', 'community', 'utility'];
+    let curCat = 'all', curKind = 'all', curQuery = '';
+
+    function renderChips() {
+      document.getElementById('catChips').innerHTML = cats.map(c => `
+        <button type="button" class="chip ${curCat === c ? 'active' : ''}" data-cat="${c}" style="text-transform:capitalize;">${c === 'ai' ? 'Tie AI' : c}</button>
+      `).join('');
+      document.querySelectorAll('[data-cat]').forEach(btn => {
+        btn.onclick = () => { curCat = btn.dataset.cat; renderChips(); renderCmds(); };
+      });
+    }
+
+    function renderCmds() {
+      const q = curQuery.trim().toLowerCase();
+      const rows = COMMANDS.filter(cmd => {
+        if (curCat !== 'all' && cmd.category !== curCat) return false;
+        if (curKind !== 'all' && cmd.kind !== curKind) return false;
+        if (!q) return true;
+        return cmd.name.toLowerCase().includes(q) || cmd.description.toLowerCase().includes(q) || cmd.category.toLowerCase().includes(q);
+      });
+      const body = document.getElementById('cmdBody');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:36px;color:#94a3b8;">No matching commands found.</td></tr>';
+        return;
+      }
+      body.innerHTML = rows.map(cmd => `
+        <tr>
+          <td><div class="cmd-name">${cmd.name}</div>${cmd.usage !== cmd.name ? `<div class="cmd-usage">${cmd.usage}</div>` : ''}</td>
+          <td>${cmd.description}</td>
+          <td style="font-size:12px;color:#94a3b8;white-space:nowrap;text-transform:capitalize;">${cmd.category} &middot; <span style="color:${cmd.access === 'Admin' ? '#fcd34d' : '#94a3b8'};">${cmd.access}</span></td>
+          <td style="text-align:right;"><button type="button" class="copy-mini" data-copy="${cmd.usage.replace(/"/g, '&quot;')}">Copy</button></td>
+        </tr>
+      `).join('');
+      bindCopyButtons();
+    }
+
+    document.getElementById('cmdSearch').oninput = e => { curQuery = e.target.value; renderCmds(); };
+    document.querySelectorAll('[data-kind]').forEach(btn => {
+      btn.onclick = () => {
+        curKind = btn.dataset.kind;
+        document.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('active', b === btn));
+        renderCmds();
+      };
+    });
+
+    function bindCopyButtons() {
+      document.querySelectorAll('[data-copy]').forEach(btn => {
+        if (btn.dataset.bound) return;
+        btn.dataset.bound = '1';
+        btn.onclick = async () => {
+          const orig = btn.textContent;
+          try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = 'Copied'; } catch {}
+          setTimeout(() => { btn.textContent = orig; }, 1400);
+        };
+      });
+    }
+
+    renderChips();
+    renderCmds();
+    bindCopyButtons();
+
+    // Announcements Studio
+    const annChan = document.getElementById('annChannel');
+    const annMention = document.getElementById('annMention');
+    const annTitle = document.getElementById('annTitle');
+    const annBody = document.getElementById('annBody');
+    let annAccent = '#d9a441';
+
+    function updateAnnPreview() {
+      document.getElementById('prevChan').textContent = '# ' + (annChan.value.replace(/^#/, '') || 'announcements');
+      const mEl = document.getElementById('prevMention');
+      mEl.textContent = annMention.value;
+      mEl.style.display = annMention.value ? 'inline-block' : 'none';
+      document.getElementById('prevTitle').textContent = annTitle.value || 'Server Announcement';
+      document.getElementById('prevBody').textContent = annBody.value || '';
+      document.getElementById('prevEmbed').style.boxShadow = 'inset 4px 0 0 ' + annAccent;
+    }
+
+    function loadPreset(p) {
+      annChan.value = p.channel; annMention.value = p.mention; annTitle.value = p.title; annBody.value = p.body; annAccent = p.accent;
+      document.querySelectorAll('.swatch').forEach(s => s.classList.toggle('active', s.dataset.hex === p.accent));
+      updateAnnPreview();
+    }
+
+    document.getElementById('presetTabs').innerHTML = PRESETS.map((p, i) => `<button type="button" class="chip ${i === 0 ? 'active' : ''}" data-preset-id="${p.id}">${p.label}</button>`).join('');
+    document.querySelectorAll('[data-preset-id]').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('[data-preset-id]').forEach(b => b.classList.toggle('active', b === btn));
+        const found = PRESETS.find(x => x.id === btn.dataset.presetId);
+        if (found) loadPreset(found);
+      };
+    });
+    document.querySelectorAll('.swatch').forEach(s => {
+      s.onclick = () => {
+        annAccent = s.dataset.hex;
+        document.querySelectorAll('.swatch').forEach(x => x.classList.toggle('active', x === s));
+        updateAnnPreview();
+      };
+    });
+    [annChan, annMention, annTitle, annBody].forEach(el => el.addEventListener('input', updateAnnPreview));
+    loadPreset(PRESETS[0]);
+
+    document.getElementById('copyAnnBtn').onclick = async (e) => {
+      const text = `/announcement title:${annTitle.value} channel:${annChan.value} mention:${annMention.value || 'none'}\n\nMessage:\n${annBody.value}`;
+      try { await navigator.clipboard.writeText(text); e.target.textContent = 'Draft copied!'; } catch {}
+      setTimeout(() => { e.target.textContent = 'Copy announcement draft'; }, 1600);
+    };
+
+    // Contact buttons
+    document.getElementById('copyHandleBtn').onclick = async (e) => {
+      try { await navigator.clipboard.writeText(CREATOR); e.target.textContent = 'Handle Copied'; } catch {}
+      setTimeout(() => { e.target.textContent = 'Copy ' + CREATOR; }, 1600);
+    };
+    document.getElementById('copyDmBtn').onclick = async (e) => {
+      const val = document.getElementById('dmText').value.trim();
+      if (!val) return;
+      try { await navigator.clipboard.writeText(`Hi ${CREATOR} — regarding Tie Bot:\n${val}`); e.target.textContent = 'DM draft copied!'; } catch {}
+      setTimeout(() => { e.target.textContent = 'Copy message for ' + CREATOR; }, 1800);
+    };
+
+    // Add to Your Server Modal
+    const modal = document.getElementById('inviteModal');
+    const cInput = document.getElementById('clientIdInput');
+    const invResult = document.getElementById('inviteResult');
+
+    function buildInvite(raw) {
+      const t = (raw || '').trim();
+      if (t.startsWith('https://discord.com/oauth2/authorize')) return t;
+      const digits = t.replace(/\D/g, '');
+      if (/^\d{17,20}$/.test(digits)) {
+        return `https://discord.com/oauth2/authorize?client_id=${digits}&permissions=${PERMS}&scope=bot%20applications.commands`;
+      }
+      return '';
+    }
+
+    function renderInviteResult() {
+      const url = buildInvite(cInput.value) || serverConfiguredInvite;
+      if (url) {
+        invResult.innerHTML = `
+          <div style="border-radius:12px;border:1px solid rgba(217,164,65,0.35);background:rgba(217,164,65,0.06);padding:14px;">
+            <div style="font-size:12px;color:#f4d28b;font-weight:600;margin-bottom:6px;">Invite link ready</div>
+            <div class="mono-url" style="margin:0 0 12px;color:#cbd5e1;">${url}</div>
+            <a href="${url}" target="_blank" rel="noopener noreferrer" class="btn btn-gold">Open Discord Invite &#8599;</a>
+          </div>`;
+      } else {
+        invResult.innerHTML = `
+          <div style="border-radius:12px;border:1px solid var(--border);background:var(--bg);padding:14px;font-size:12.5px;color:var(--muted);">
+            Need the official invite link? Contact <strong class="font-mono" style="color:#fff;">${CREATOR}</strong> or join the Server Owner hub:
+            <div style="margin-top:10px;"><a href="${OWNER_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-discord">Join Owner Server &#8599;</a></div>
+          </div>`;
+      }
+    }
+
+    function openInvite() {
+      if (serverConfiguredInvite) {
+        window.open(serverConfiguredInvite, '_blank', 'noopener');
+        return;
+      }
+      renderInviteResult();
+      modal.classList.add('open');
+    }
+
+    cInput.oninput = renderInviteResult;
+    document.getElementById('heroInviteBtn').onclick = openInvite;
+    document.getElementById('footInviteBtn').onclick = openInvite;
+    document.getElementById('closeModalBtn').onclick = () => modal.classList.remove('open');
+    modal.onclick = e => { if (e.target === modal) modal.classList.remove('open'); };
+  </script>
+
+  <!-- Clean Three.js 3D Hero Centerpiece -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const mount = document.getElementById('tie-canvas-mount');
+    if (mount) {
+      try {
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.12;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(mount.clientWidth || 640, mount.clientHeight || 480);
+        mount.appendChild(renderer.domElement);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#090b10');
+        scene.fog = new THREE.FogExp2('#090b10', 0.048);
+
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        pmrem.dispose();
+
+        const camera = new THREE.PerspectiveCamera(38, (mount.clientWidth || 640) / (mount.clientHeight || 480), 0.1, 80);
+        camera.position.set(5.4, 3.6, 6.2);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 1.35, 0);
+        controls.enableDamping = true;
+        controls.enablePan = false;
+        controls.minDistance = 3.2;
+        controls.maxDistance = 12;
+        controls.maxPolarAngle = Math.PI / 2 - 0.05;
+        controls.update();
+
+        scene.add(new THREE.HemisphereLight('#c7d9f8', '#151923', 0.95));
+        const key = new THREE.DirectionalLight('#fff2db', 2.4);
+        key.position.set(6, 9, 5.5);
+        scene.add(key);
+        const rim = new THREE.DirectionalLight('#7ea8ff', 1.35);
+        rim.position.set(-6, 5, -5.5);
+        scene.add(rim);
+
+        const gold = new THREE.MeshPhysicalMaterial({ color: '#d9a441', metalness: 0.92, roughness: 0.24, clearcoat: 0.35 });
+        const obs = new THREE.MeshStandardMaterial({ color: '#171c26', metalness: 0.22, roughness: 0.52 });
+        const steel = new THREE.MeshStandardMaterial({ color: '#aeb7c4', metalness: 0.85, roughness: 0.32 });
+        const ivory = new THREE.MeshPhysicalMaterial({ color: '#e5ddd0', metalness: 0.08, roughness: 0.34, clearcoat: 0.4 });
+
+        const stage = new THREE.Group();
+        scene.add(stage);
+
+        const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.75, 0.18, 8), obs);
+        plinth.position.y = 0.09; plinth.rotation.y = Math.PI / 8; stage.add(plinth);
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.08, 3.48), gold);
+        trim.position.y = 0.22; stage.add(trim);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(3.38, 0.14, 3.38), obs);
+        frame.position.y = 0.3; stage.add(frame);
+
+        const cv = document.createElement('canvas'); cv.width = cv.height = 512;
+        const cx = cv.getContext('2d');
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+          cx.fillStyle = (r + c) % 2 === 0 ? '#d8cfc0' : '#181e28';
+          cx.fillRect(c * 64, r * 64, 64, 64);
+        }
+        cx.strokeStyle = '#d9a441'; cx.lineWidth = 4; cx.strokeRect(2, 2, 508, 508);
+        const bTex = new THREE.CanvasTexture(cv); bTex.colorSpace = THREE.SRGBColorSpace;
+        const board = new THREE.Mesh(new THREE.PlaneGeometry(3.12, 3.12), new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.36 }));
+        board.rotation.x = -Math.PI / 2; board.position.y = 0.375; stage.add(board);
+
+        const kPts = [
+          [0,0],[0.45,0],[0.45,0.14],[0.38,0.24],[0.24,0.5],[0.18,0.9],[0.22,1.24],[0.32,1.32],[0.21,1.4],[0.31,1.78],[0.12,1.94],[0,1.96]
+        ].map(([x,y]) => new THREE.Vector2(x,y));
+        const king = new THREE.Group();
+        king.add(new THREE.Mesh(new THREE.LatheGeometry(kPts, 36), gold));
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 20, 20), steel); orb.position.y = 2.02; king.add(orb);
+        const cv1 = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.34, 0.065), steel); cv1.position.y = 2.25; king.add(cv1);
+        const ch1 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.065, 0.065), steel); ch1.position.y = 2.29; king.add(ch1);
+        king.position.set(-0.55, 0.375, 0.48); stage.add(king);
+
+        const rPts = [[0,0],[0.32,0],[0.32,0.09],[0.25,0.18],[0.19,0.42],[0.17,0.78],[0.28,0.9],[0.28,1.12],[0.2,1.12],[0,1.02]].map(([x,y]) => new THREE.Vector2(x,y));
+        const rook1 = new THREE.Mesh(new THREE.LatheGeometry(rPts, 28), ivory); rook1.position.set(0.86, 0.375, 0.72); stage.add(rook1);
+        const rook2 = new THREE.Mesh(new THREE.LatheGeometry(rPts, 28), obs); rook2.position.set(-1.05, 0.375, -0.82); stage.add(rook2);
+
+        const tie = new THREE.Group();
+        const kShape = new THREE.Shape(); kShape.moveTo(-0.22,0.56); kShape.lineTo(0.22,0.56); kShape.lineTo(0.12,0.24); kShape.lineTo(-0.12,0.24); kShape.closePath();
+        const kGeo = new THREE.ExtrudeGeometry(kShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025 }); kGeo.center();
+        const knot = new THREE.Mesh(kGeo, gold); knot.position.y = 1.62; tie.add(knot);
+        const bShape = new THREE.Shape(); bShape.moveTo(-0.11,1.38); bShape.lineTo(0.11,1.38); bShape.lineTo(0.24,-0.18); bShape.lineTo(0,-0.58); bShape.lineTo(-0.24,-0.18); bShape.closePath();
+        const bGeo = new THREE.ExtrudeGeometry(bShape, { depth: 0.11, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025 }); bGeo.center();
+        const blade = new THREE.Mesh(bGeo, obs); blade.position.y = 0.42; tie.add(blade);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.56, 0.18), gold); stripe.position.y = 0.47; tie.add(stripe);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.038, 16, 64), gold); ring.position.y = 0.85; tie.add(ring);
+        tie.position.set(0.42, 1.05, -0.58); tie.rotation.y = -0.35; stage.add(tie);
+
+        const orbit = new THREE.Group(); orbit.position.y = 1.65; scene.add(orbit);
+        const rA = new THREE.Mesh(new THREE.TorusGeometry(3.05, 0.015, 10, 80), steel); rA.rotation.x = Math.PI * 0.42; orbit.add(rA);
+        const rB = new THREE.Mesh(new THREE.TorusGeometry(3.45, 0.012, 10, 80), gold); rB.rotation.x = -Math.PI * 0.36; orbit.add(rB);
+
+        const presets = {
+          overview: { p: [5.4, 3.6, 6.2], t: [0, 1.35, 0] },
+          king: { p: [2.5, 2.35, 2.9], t: [-0.25, 1.55, 0.2] },
+          board: { p: [0.3, 5.4, 4.1], t: [0, 0.35, 0] },
+          emblem: { p: [-3.8, 2.6, 4.2], t: [0.35, 1.9, -0.3] }
+        };
+        let targetPreset = null, autoRot = true;
+        controls.addEventListener('start', () => { targetPreset = null; });
+        document.querySelectorAll('[data-preset]').forEach(btn => {
+          btn.onclick = () => {
+            targetPreset = presets[btn.dataset.preset];
+            document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
+          };
+        });
+        document.getElementById('toggleRotBtn').onclick = (e) => {
+          autoRot = !autoRot; e.target.textContent = autoRot ? 'Pause' : 'Rotate';
+        };
+
+        new ResizeObserver(() => {
+          const w = mount.clientWidth || 640, h = mount.clientHeight || 480;
+          camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
+        }).observe(mount);
+
+        const clock = new THREE.Clock();
+        let t = 0;
+        function animate() {
+          requestAnimationFrame(animate);
+          const dt = Math.min(clock.getDelta(), 0.05);
+          t += dt;
+          if (targetPreset) {
+            camera.position.lerp(new THREE.Vector3(...targetPreset.p), 0.08);
+            controls.target.lerp(new THREE.Vector3(...targetPreset.t), 0.08);
+          }
+          if (autoRot) stage.rotation.y += dt * 0.16;
+          tie.position.y = 1.05 + Math.sin(t * 1.15) * 0.06;
+          rA.rotation.z = t * 0.08; rB.rotation.y = -t * 0.06;
+          controls.update();
+          renderer.render(scene, camera);
+        }
+        animate();
+      } catch (e) {
+        mount.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:14px;">3D view unavailable in this browser.</div>';
+      }
+    }
+  </script>
+</body>
+</html>
