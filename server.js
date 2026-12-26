@@ -22,11 +22,13 @@ const PLAYER_PROFILES_FILE = path.resolve(__dirname, 'player-profiles.json');
 const VISITORS_FILE = path.resolve(__dirname, 'visitors-log.json');
 const OWNER_AUTH_FILE = path.resolve(__dirname, 'owner-auth.json');
 const LEADERBOARD_FILE = path.resolve(__dirname, 'chess-leaderboard.json');
+const BOT_SERVERS_FILE = path.resolve(__dirname, 'bot-servers.json');
 const IP_NAMES = new Map();
 const VISITORS = new Map();
 const OWNER_SESSIONS = new Map();
 const LEADERBOARD = new Map();
 const REPORTED_MATCH_IDS = new Set();
+let BOT_SERVERS_STATE = { serverCount: 0, totalMembers: 0, updatedAt: 0, servers: [] };
 let claimedOwnerAuth = null;
 
 try {
@@ -128,6 +130,48 @@ function saveLeaderboardToDisk() {
   } catch {}
 }
 
+function normalizeBotServersSnapshot(payload) {
+  const rawList = Array.isArray(payload?.servers) ? payload.servers : [];
+  const seen = new Set();
+  const servers = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').replace(/[^0-9]/g, '').slice(0, 24);
+    const name = String(item.name || '').trim().slice(0, 100);
+    if (!name) continue;
+    const dedupeKey = id || name.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    const memberCount = Math.max(0, Math.floor(Number(item.memberCount) || 0));
+    const joinedAt = Number(item.joinedAt) > 0 ? Math.floor(Number(item.joinedAt)) : null;
+    servers.push({ id, name, memberCount, joinedAt });
+    if (servers.length >= 500) break;
+  }
+  servers.sort((a, b) => (b.memberCount - a.memberCount) || a.name.localeCompare(b.name));
+  const declaredCount = Math.max(0, Math.floor(Number(payload?.serverCount) || 0));
+  const serverCount = servers.length > 0 ? servers.length : declaredCount;
+  const computedMembers = servers.reduce((sum, s) => sum + s.memberCount, 0);
+  const declaredMembers = Math.max(0, Math.floor(Number(payload?.totalMembers) || 0));
+  const totalMembers = servers.length > 0 ? computedMembers : declaredMembers;
+  const updatedAt = Number(payload?.updatedAt) > 0 ? Math.floor(Number(payload.updatedAt)) : Date.now();
+  return { serverCount, totalMembers, updatedAt, servers };
+}
+
+try {
+  if (fs.existsSync(BOT_SERVERS_FILE)) {
+    const raw = JSON.parse(fs.readFileSync(BOT_SERVERS_FILE, 'utf8'));
+    if (raw && typeof raw === 'object') {
+      BOT_SERVERS_STATE = normalizeBotServersSnapshot(raw);
+    }
+  }
+} catch {}
+
+function saveBotServersToDisk() {
+  try {
+    fs.writeFileSync(BOT_SERVERS_FILE, JSON.stringify(BOT_SERVERS_STATE, null, 2), 'utf8');
+  } catch {}
+}
+
 let pgPool = null;
 let storageMode = 'disk';
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
@@ -184,6 +228,11 @@ async function initPersistentStorage() {
           games_played INTEGER NOT NULL DEFAULT 0,
           updated_at BIGINT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS tie_bot_servers (
+          id TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          updated_at BIGINT NOT NULL
+        );
       `);
       const profRes = await pgPool.query('SELECT ip, name FROM tie_profiles');
       for (const row of profRes.rows) {
@@ -216,8 +265,14 @@ async function initPersistentStorage() {
           updatedAt: Number(row.updated_at) || Date.now(),
         });
       }
+      const srvRes = await pgPool.query("SELECT payload FROM tie_bot_servers WHERE id = 'latest'");
+      if (srvRes.rows[0]?.payload) {
+        try {
+          BOT_SERVERS_STATE = normalizeBotServersSnapshot(JSON.parse(srvRes.rows[0].payload));
+        } catch {}
+      }
       storageMode = 'postgres';
-      console.log('[Storage] Connected PostgreSQL (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard loaded)');
+      console.log('[Storage] Connected PostgreSQL (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers loaded)');
       return;
     } catch (err) {
       console.error('[Storage] PostgreSQL connection failed, falling back:', err);
@@ -253,8 +308,14 @@ async function initPersistentStorage() {
           try { LEADERBOARD.set(key, JSON.parse(raw)); } catch {}
         }
       }
+      const srvData = await upstashCmd(['GET', 'tie:bot_servers']);
+      if (typeof srvData?.result === 'string' && srvData.result) {
+        try {
+          BOT_SERVERS_STATE = normalizeBotServersSnapshot(JSON.parse(srvData.result));
+        } catch {}
+      }
       storageMode = 'upstash';
-      console.log('[Storage] Connected Upstash Redis (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard loaded)');
+      console.log('[Storage] Connected Upstash Redis (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers loaded)');
       return;
     } catch (err) {
       console.error('[Storage] Upstash connection failed, falling back:', err);
@@ -320,6 +381,20 @@ function clearLeaderboardInCloud() {
       .catch((err) => console.error('[Storage] Failed to clear leaderboard:', err));
   } else if (storageMode === 'upstash') {
     upstashCmd(['DEL', 'tie:leaderboard']).catch(() => {});
+  }
+}
+
+function persistBotServersToCloud(snapshot) {
+  const serialized = JSON.stringify(snapshot);
+  if (pgPool) {
+    pgPool
+      .query(
+        "INSERT INTO tie_bot_servers (id, payload, updated_at) VALUES ('latest', $1, $2) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+        [serialized, snapshot.updatedAt || Date.now()]
+      )
+      .catch((err) => console.error('[Storage] Failed to save bot servers:', err));
+  } else if (storageMode === 'upstash') {
+    upstashCmd(['SET', 'tie:bot_servers', serialized]).catch(() => {});
   }
 }
 
@@ -518,6 +593,13 @@ const OWNER_VISITORS_HTML = [
   'th { color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }',
   'code { font-family: ui-monospace, monospace; background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 5px; color: #fcd34d; }',
   '.err { color: #fca5a5; margin-top: 10px; font-size: 13px; }',
+  '.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 14px; }',
+  '.stat-box { background: #0b111d; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 12px 14px; }',
+  '.stat-label { color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }',
+  '.stat-val { font-size: 22px; font-weight: 700; margin-top: 4px; color: #f8fafc; }',
+  '.server-strip { background: #0b111d; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 12px 14px; margin-top: 14px; }',
+  '.pill-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }',
+  '.srv-pill { background: rgba(79,70,229,0.16); border: 1px solid rgba(99,102,241,0.35); color: #e0e7ff; border-radius: 999px; padding: 4px 10px; font-size: 12px; }',
   '.hidden { display: none; }',
   '</style></head><body><div class="wrap">',
   '<div id="authCard" class="card">',
@@ -532,17 +614,36 @@ const OWNER_VISITORS_HTML = [
   '<div><h1>Owner Admin Dashboard</h1><div id="summaryLine" class="muted">Loading...</div></div>',
   '<div class="row" style="margin-top: 0;">',
   '<button id="tabVisitorsBtn" type="button">Visitors &amp; IPs</button>',
+  '<button id="tabServersBtn" type="button" class="ghost">🌐 Bot Servers</button>',
   '<button id="tabLbBtn" type="button" class="ghost">🏆 Edit Leaderboard</button>',
   '<button id="refreshBtn" type="button" class="ghost">Refresh</button>',
   '<button id="logoutBtn" type="button" class="ghost">Lock</button>',
   '</div></div>',
+  '<div class="stats-grid">',
+  '<div class="stat-box"><div class="stat-label">Bot Servers</div><div id="statServerCount" class="stat-val">0</div></div>',
+  '<div class="stat-box"><div class="stat-label">Total Members</div><div id="statMemberCount" class="stat-val">0</div></div>',
+  '<div class="stat-box"><div class="stat-label">Unique Visitors</div><div id="statVisitorCount" class="stat-val">0</div></div>',
+  '<div class="stat-box"><div class="stat-label">Leaderboard Players</div><div id="statLbCount" class="stat-val">0</div></div>',
+  '</div>',
   '<div id="visitorsPane">',
+  '<div class="server-strip">',
+  '<div class="muted" style="font-weight:600;color:#e2e8f0;">Connected Discord Servers <span id="inlineSrvCount" style="color:#fcd34d;">(0)</span></div>',
+  '<div id="inlineSrvPills" class="pill-wrap"><span class="muted">Waiting for bot server sync...</span></div>',
+  '</div>',
   '<div class="row" style="justify-content: space-between;">',
   '<input id="searchBox" type="text" placeholder="Filter by IP or player name..." style="min-width: 240px;" />',
   '</div>',
   '<div style="overflow-x: auto;"><table><thead><tr>',
   '<th>Player Name</th><th>IP Address</th><th>Visits</th><th>Last Seen</th><th>Device / Browser</th>',
   '</tr></thead><tbody id="visitorRows"></tbody></table></div></div>',
+  '<div id="serversPane" class="hidden">',
+  '<div class="row" style="justify-content: space-between;">',
+  '<input id="srvSearchBox" type="text" placeholder="Filter by server name or ID..." style="min-width: 240px;" />',
+  '<div id="srvSyncMeta" class="muted">Not synced yet</div>',
+  '</div>',
+  '<div style="overflow-x: auto;"><table><thead><tr>',
+  '<th>#</th><th>Server Name</th><th>Server ID</th><th>Members</th><th>Bot Joined</th>',
+  '</tr></thead><tbody id="serverRows"></tbody></table></div></div>',
   '<div id="leaderboardPane" class="hidden">',
   '<form id="lbAddForm" class="row" style="background:#0b111d;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);">',
   '<input id="lbNewName" type="text" placeholder="Player name" maxlength="40" required style="min-width:150px;flex:1;" />',
@@ -557,21 +658,72 @@ const OWNER_VISITORS_HTML = [
   '<th>#</th><th>Player Name</th><th>Wins</th><th>Losses</th><th>Draws</th><th>Points</th><th>Actions</th>',
   '</tr></thead><tbody id="lbRows"></tbody></table></div></div></div></div>',
   '<script>',
-  'let ownerToken = null; let mode = "login"; let activeTab = "visitors"; let cachedVisitors = []; let cachedLeaderboard = []; let resetArmed = false;',
+  'let ownerToken = null; let mode = "login"; let activeTab = "visitors"; let cachedVisitors = []; let cachedLeaderboard = []; let cachedServersState = { serverCount: 0, totalMembers: 0, updatedAt: 0, servers: [] }; let resetArmed = false;',
   'function switchTab(next) {',
   '  activeTab = next;',
   '  document.getElementById("visitorsPane").classList.toggle("hidden", next !== "visitors");',
+  '  document.getElementById("serversPane").classList.toggle("hidden", next !== "servers");',
   '  document.getElementById("leaderboardPane").classList.toggle("hidden", next !== "leaderboard");',
   '  document.getElementById("tabVisitorsBtn").className = next === "visitors" ? "" : "ghost";',
+  '  document.getElementById("tabServersBtn").className = next === "servers" ? "" : "ghost";',
   '  document.getElementById("tabLbBtn").className = next === "leaderboard" ? "" : "ghost";',
-  '  if (next === "leaderboard") loadLeaderboardAdmin(); else renderRows();',
+  '  if (next === "leaderboard") loadLeaderboardAdmin(); else if (next === "servers") loadServersAdmin(); else renderRows();',
+  '}',
+  'function renderServersAdmin() {',
+  '  const list = Array.isArray(cachedServersState.servers) ? cachedServersState.servers : [];',
+  '  const count = Number(cachedServersState.serverCount || list.length || 0);',
+  '  const members = Number(cachedServersState.totalMembers || 0);',
+  '  document.getElementById("statServerCount").textContent = String(count);',
+  '  document.getElementById("statMemberCount").textContent = members.toLocaleString();',
+  '  document.getElementById("inlineSrvCount").textContent = "(" + count + ")";',
+  '  document.getElementById("tabServersBtn").textContent = "🌐 Bot Servers (" + count + ")";',
+  '  const syncMeta = document.getElementById("srvSyncMeta");',
+  '  syncMeta.textContent = cachedServersState.updatedAt ? ("Last synced: " + new Date(cachedServersState.updatedAt).toLocaleString()) : "Waiting for first bot sync...";',
+  '  const pills = document.getElementById("inlineSrvPills"); pills.textContent = "";',
+  '  if (!list.length) {',
+  '    const span = document.createElement("span"); span.className = "muted";',
+  '    span.textContent = count > 0 ? (count + " server(s) connected — update bot.py on KataBump to sync names.") : "No bot server sync received yet. Restart bot.py after deploying.";',
+  '    pills.appendChild(span);',
+  '  } else {',
+  '    for (const s of list.slice(0, 40)) {',
+  '      const pill = document.createElement("span"); pill.className = "srv-pill";',
+  '      pill.textContent = s.name + " (" + Number(s.memberCount || 0).toLocaleString() + ")";',
+  '      pills.appendChild(pill);',
+  '    }',
+  '    if (list.length > 40) {',
+  '      const more = document.createElement("span"); more.className = "muted";',
+  '      more.textContent = "+" + (list.length - 40) + " more — open Bot Servers tab";',
+  '      pills.appendChild(more);',
+  '    }',
+  '  }',
+  '  const q = (document.getElementById("srvSearchBox").value || "").trim().toLowerCase();',
+  '  const filtered = list.filter((s) => !q || (s.name || "").toLowerCase().includes(q) || (s.id || "").toLowerCase().includes(q));',
+  '  const tbody = document.getElementById("serverRows"); tbody.textContent = "";',
+  '  if (!filtered.length) {',
+  '    const tr = document.createElement("tr"); const td = document.createElement("td");',
+  '    td.colSpan = 5; td.className = "muted";',
+  '    td.textContent = list.length ? "No servers match your filter." : "No bot servers synced yet. Update and restart bot.py on KataBump.";',
+  '    tr.appendChild(td); tbody.appendChild(tr); return;',
+  '  }',
+  '  filtered.forEach((s, idx) => {',
+  '    const tr = document.createElement("tr");',
+  '    const tdIdx = document.createElement("td"); tdIdx.textContent = String(idx + 1);',
+  '    const tdName = document.createElement("td"); tdName.style.fontWeight = "600"; tdName.textContent = s.name || "Unnamed Server";',
+  '    const tdId = document.createElement("td"); const code = document.createElement("code"); code.textContent = s.id || "-"; tdId.appendChild(code);',
+  '    const tdMem = document.createElement("td"); tdMem.textContent = Number(s.memberCount || 0).toLocaleString();',
+  '    const tdJoin = document.createElement("td"); tdJoin.className = "muted"; tdJoin.textContent = s.joinedAt ? new Date(s.joinedAt).toLocaleDateString() : "-";',
+  '    tr.append(tdIdx, tdName, tdId, tdMem, tdJoin); tbody.appendChild(tr);',
+  '  });',
   '}',
   'function renderRows() {',
   '  const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();',
   '  const tbody = document.getElementById("visitorRows"); tbody.textContent = "";',
   '  const filtered = cachedVisitors.filter((v) => !q || (v.ip || "").toLowerCase().includes(q) || (v.name || "").toLowerCase().includes(q));',
-  '  const storageLabel = window.__tieStorageMode === "postgres" ? "Permanent Cloud DB (PostgreSQL — table: tie_leaderboard & tie_visitors)" : window.__tieStorageMode === "upstash" ? "Permanent Cloud DB (Upstash)" : "Temporary Disk (Add DATABASE_URL in Render to save forever)";',
-  '  document.getElementById("summaryLine").textContent = "Unique IPs: " + cachedVisitors.length + " · Leaderboard Players: " + cachedLeaderboard.length + " · Storage: " + storageLabel;',
+  '  const srvCount = Number(cachedServersState.serverCount || (cachedServersState.servers || []).length || 0);',
+  '  document.getElementById("statVisitorCount").textContent = String(cachedVisitors.length);',
+  '  document.getElementById("statLbCount").textContent = String(cachedLeaderboard.length);',
+  '  const storageLabel = window.__tieStorageMode === "postgres" ? "Permanent Cloud DB (PostgreSQL — tie_bot_servers, tie_leaderboard & tie_visitors)" : window.__tieStorageMode === "upstash" ? "Permanent Cloud DB (Upstash)" : "Temporary Disk (Add DATABASE_URL in Render to save forever)";',
+  '  document.getElementById("summaryLine").textContent = "Bot Servers: " + srvCount + " · Unique IPs: " + cachedVisitors.length + " · Leaderboard Players: " + cachedLeaderboard.length + " · Storage: " + storageLabel;',
   '  if (!filtered.length) {',
   '    const tr = document.createElement("tr"); const td = document.createElement("td");',
   '    td.colSpan = 5; td.className = "muted"; td.textContent = "No visitors recorded yet.";',
@@ -631,11 +783,17 @@ const OWNER_VISITORS_HTML = [
   '  if (!res.ok) { msgEl.textContent = data.detail || "Could not delete player."; return; }',
   '  cachedLeaderboard = Array.isArray(data.players) ? data.players : []; renderRows(); renderLeaderboardAdmin(); msgEl.textContent = "Player removed from leaderboard.";',
   '}',
+  'async function loadServersAdmin() {',
+  '  if (!ownerToken) return;',
+  '  const res = await fetch("/api/admin/servers", { headers: { Authorization: "Bearer " + ownerToken }, cache: "no-store" });',
+  '  if (res.status === 401) return;',
+  '  const data = await res.json(); cachedServersState = data; window.__tieStorageMode = data.storageMode || window.__tieStorageMode || "disk"; renderServersAdmin(); renderRows();',
+  '}',
   'async function loadVisitors() {',
   '  if (!ownerToken) return;',
   '  const res = await fetch("/api/admin/visitors", { headers: { Authorization: "Bearer " + ownerToken }, cache: "no-store" });',
   '  if (res.status === 401) { ownerToken = null; document.getElementById("dashCard").classList.add("hidden"); document.getElementById("authCard").classList.remove("hidden"); return; }',
-  '  const data = await res.json(); cachedVisitors = Array.isArray(data.visitors) ? data.visitors : []; window.__tieStorageMode = data.storageMode || "disk"; await loadLeaderboardAdmin();',
+  '  const data = await res.json(); cachedVisitors = Array.isArray(data.visitors) ? data.visitors : []; window.__tieStorageMode = data.storageMode || "disk"; await Promise.all([loadServersAdmin(), loadLeaderboardAdmin()]);',
   '}',
   'async function init() {',
   '  const res = await fetch("/api/admin/status", { cache: "no-store" }); const status = await res.json();',
@@ -686,9 +844,11 @@ const OWNER_VISITORS_HTML = [
   '  if (res.ok) { cachedLeaderboard = []; renderRows(); renderLeaderboardAdmin(); document.getElementById("lbMsg").textContent = "Leaderboard cleared."; }',
   '});',
   'document.getElementById("tabVisitorsBtn").addEventListener("click", () => switchTab("visitors"));',
+  'document.getElementById("tabServersBtn").addEventListener("click", () => switchTab("servers"));',
   'document.getElementById("tabLbBtn").addEventListener("click", () => switchTab("leaderboard"));',
   'document.getElementById("searchBox").addEventListener("input", renderRows);',
-  'document.getElementById("refreshBtn").addEventListener("click", () => activeTab === "leaderboard" ? loadLeaderboardAdmin() : loadVisitors());',
+  'document.getElementById("srvSearchBox").addEventListener("input", renderServersAdmin);',
+  'document.getElementById("refreshBtn").addEventListener("click", () => activeTab === "leaderboard" ? loadLeaderboardAdmin() : (activeTab === "servers" ? loadServersAdmin() : loadVisitors()));',
   'document.getElementById("logoutBtn").addEventListener("click", () => { ownerToken = null; document.getElementById("dashCard").classList.add("hidden"); document.getElementById("authCard").classList.remove("hidden"); init(); });',
   'init();',
   '</script></body></html>'
@@ -958,7 +1118,60 @@ app.get('/api/admin/visitors', (req, res) => {
     return res.status(401).json({ detail: 'Unauthorized. Owner login required.' });
   }
   const visitors = Array.from(VISITORS.values()).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
-  res.json({ totalVisitors: visitors.length, storageMode, visitors });
+  res.json({
+    totalVisitors: visitors.length,
+    serverCount: BOT_SERVERS_STATE.serverCount,
+    totalMembers: BOT_SERVERS_STATE.totalMembers,
+    storageMode,
+    visitors,
+  });
+});
+
+app.get('/api/admin/servers', (req, res) => {
+  if (!isValidOwnerBearer(req)) {
+    return res.status(401).json({ detail: 'Unauthorized. Owner login required.' });
+  }
+  res.json({
+    serverCount: BOT_SERVERS_STATE.serverCount,
+    totalMembers: BOT_SERVERS_STATE.totalMembers,
+    updatedAt: BOT_SERVERS_STATE.updatedAt,
+    storageMode,
+    servers: BOT_SERVERS_STATE.servers,
+  });
+});
+
+app.get('/api/bot/stats', (_req, res) => {
+  res.json({
+    serverCount: BOT_SERVERS_STATE.serverCount,
+    totalMembers: BOT_SERVERS_STATE.totalMembers,
+    updatedAt: BOT_SERVERS_STATE.updatedAt,
+  });
+});
+
+let lastBotServerSyncAt = 0;
+app.post('/api/bot/servers', (req, res) => {
+  const configuredKey = typeof process.env.BOT_SYNC_KEY === 'string' ? process.env.BOT_SYNC_KEY.trim() : '';
+  if (configuredKey) {
+    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const altKey = typeof req.headers['x-bot-sync-key'] === 'string' ? req.headers['x-bot-sync-key'].trim() : '';
+    if (!safeEqualText(bearer || altKey, configuredKey)) {
+      return res.status(401).json({ detail: 'Invalid BOT_SYNC_KEY.' });
+    }
+  }
+  const now = Date.now();
+  if (now - lastBotServerSyncAt < 3000) {
+    return res.status(429).json({ detail: 'Sync throttled. Try again in a few seconds.' });
+  }
+  const body = req.body ?? {};
+  if (!Array.isArray(body.servers) && typeof body.serverCount !== 'number') {
+    return res.status(400).json({ detail: 'Invalid bot server payload.' });
+  }
+  BOT_SERVERS_STATE = normalizeBotServersSnapshot({ ...body, updatedAt: now });
+  lastBotServerSyncAt = now;
+  saveBotServersToDisk();
+  persistBotServersToCloud(BOT_SERVERS_STATE);
+  res.json({ ok: true, serverCount: BOT_SERVERS_STATE.serverCount, totalMembers: BOT_SERVERS_STATE.totalMembers, updatedAt: BOT_SERVERS_STATE.updatedAt });
 });
 
 app.get('/api/admin/leaderboard', (req, res) => {
