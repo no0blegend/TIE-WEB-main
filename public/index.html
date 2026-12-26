@@ -161,13 +161,15 @@
 
     /* Stats Strip (3D Box) */
     .stats {
-      margin-top: 44px; display: grid; grid-template-columns: repeat(4, 1fr);
+      margin-top: 44px; display: grid; grid-template-columns: repeat(5, 1fr);
       border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
       box-shadow: var(--shadow-3d-static); overflow: hidden;
     }
-    .stat { padding: 20px 24px; border-right: 1px solid var(--border); }
+    .stat { padding: 20px 22px; border-right: 1px solid var(--border); }
     .stat:last-child { border-right: 0; }
-    .stat-val { font-family: "Outfit", sans-serif; font-size: 30px; font-weight: 600; color: var(--heading); font-variant-numeric: tabular-nums; }
+    .stat-val { font-family: "Outfit", sans-serif; font-size: 28px; font-weight: 600; color: var(--heading); font-variant-numeric: tabular-nums; }
+    .stat-val-gold { color: var(--gold-text); }
+    html.dark .stat-val-gold { color: var(--gold); }
     .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
     /* Sections */
@@ -284,7 +286,8 @@
       .features-grid { grid-template-columns: 1fr; }
       .card.wide { grid-column: span 1; }
       .stats { grid-template-columns: repeat(2, 1fr); }
-      .stat:nth-child(2) { border-right: 0; }
+      .stat { border-right: 0; border-bottom: 1px solid var(--border); }
+      .stat:last-child { grid-column: span 2; border-bottom: 0; }
       .nav { display: none; }
       .scene-card { height: 380px; }
     }
@@ -366,6 +369,7 @@
       </div>
 
       <div class="stats">
+        <div class="stat"><div class="stat-val stat-val-gold" id="statServers">—</div><div class="stat-lbl" id="statServersLbl">Bot servers (live)</div></div>
         <div class="stat"><div class="stat-val" id="statFeatures">7</div><div class="stat-lbl">Core server modules</div></div>
         <div class="stat"><div class="stat-val" id="statSlash">0</div><div class="stat-lbl">Slash commands</div></div>
         <div class="stat"><div class="stat-val" id="statPrefix">0</div><div class="stat-lbl">Prefix shortcuts</div></div>
@@ -624,6 +628,16 @@
     document.getElementById('statFeatures').textContent = String(FEATURES.length);
     document.getElementById('statSlash').textContent = String(COMMANDS.filter(c => c.kind === 'slash').length);
     document.getElementById('statPrefix').textContent = String(COMMANDS.filter(c => c.kind === 'prefix').length);
+
+    fetch('/api/bot/stats', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d) return;
+      const count = Number(d.serverCount || 0);
+      const members = Number(d.totalMembers || 0);
+      const el = document.getElementById('statServers');
+      const lbl = document.getElementById('statServersLbl');
+      if (el) el.textContent = count > 0 ? count.toLocaleString() : '0';
+      if (lbl) lbl.textContent = members > 0 ? ('Bot servers · ' + members.toLocaleString() + ' members') : (count > 0 ? 'Live Discord servers' : 'Bot servers (waiting for sync)');
+    }).catch(() => {});
 
     // Features
     document.getElementById('featuresGrid').innerHTML = FEATURES.map(f => `
