@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -18,16 +18,56 @@
   </script>
   <style>
     :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #e2e8f0;
+      --field-bg: #f8fafc;
+      --border: rgba(15,23,42,0.11);
+      --border-strong: rgba(15,23,42,0.2);
+      --text: #0f172a;
+      --heading: #0f172a;
+      --subtext: #334155;
+      --muted: #475569;
+      --gold: #d9a441;
+      --gold-text: #9a6b12;
+      --gold-hover: #e5b352;
+      --discord: #5865f2;
+      --ghost-bg: rgba(15,23,42,0.06);
+      --ghost-bg-hover: rgba(15,23,42,0.12);
+      --ghost-text: #0f172a;
+      --chip-active-bg: #0f172a;
+      --chip-active-text: #ffffff;
+      --row-hover: rgba(15,23,42,0.03);
+      --row-divider: rgba(15,23,42,0.08);
+      --shadow-3d: 0 2px 4px rgba(15,23,42,0.06), 0 10px 22px -6px rgba(15,23,42,0.14), 0 20px 36px -14px rgba(15,23,42,0.12), inset 0 1px 0 rgba(255,255,255,0.9);
+      --shadow-3d-hover: 0 6px 10px rgba(15,23,42,0.08), 0 18px 34px -8px rgba(15,23,42,0.18), 0 28px 46px -18px rgba(15,23,42,0.14), inset 0 1px 0 rgba(255,255,255,0.98);
+      --shadow-3d-static: 0 2px 5px rgba(15,23,42,0.06), 0 12px 26px -8px rgba(15,23,42,0.14), inset 0 1px 0 rgba(255,255,255,0.9);
+    }
+    html.dark {
       --bg: #090b10;
       --surface: #11151d;
       --surface-2: #181e29;
-      --border: rgba(255,255,255,0.08);
-      --border-strong: rgba(255,255,255,0.16);
+      --field-bg: #090b10;
+      --border: rgba(255,255,255,0.09);
+      --border-strong: rgba(255,255,255,0.18);
       --text: #f1f5f9;
+      --heading: #ffffff;
+      --subtext: #cbd5e1;
       --muted: #94a3b8;
       --gold: #d9a441;
+      --gold-text: #f4d28b;
       --gold-hover: #e5b352;
       --discord: #5865f2;
+      --ghost-bg: rgba(255,255,255,0.06);
+      --ghost-bg-hover: rgba(255,255,255,0.12);
+      --ghost-text: #ffffff;
+      --chip-active-bg: #ffffff;
+      --chip-active-text: #090b10;
+      --row-hover: rgba(255,255,255,0.025);
+      --row-divider: rgba(255,255,255,0.06);
+      --shadow-3d: 0 2px 4px rgba(0,0,0,0.45), 0 12px 24px -6px rgba(0,0,0,0.58), 0 22px 40px -14px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.07);
+      --shadow-3d-hover: 0 6px 12px rgba(0,0,0,0.5), 0 20px 36px -8px rgba(0,0,0,0.68), 0 30px 48px -18px rgba(0,0,0,0.56), inset 0 1px 0 rgba(255,255,255,0.11);
+      --shadow-3d-static: 0 2px 5px rgba(0,0,0,0.45), 0 12px 26px -8px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,255,255,0.06);
     }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; background: var(--bg); color: var(--text); }
@@ -37,6 +77,7 @@
       background: var(--bg);
       color: var(--text);
       -webkit-font-smoothing: antialiased;
+      transition: background 180ms ease, color 180ms ease;
     }
     h1, h2, h3, .font-display { font-family: "Outfit", "Plus Jakarta Sans", sans-serif; }
     code, .font-mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
@@ -47,35 +88,45 @@
       position: sticky; top: 0; z-index: 50;
       background: var(--bg);
       border-bottom: 1px solid var(--border);
+      box-shadow: 0 6px 18px -12px rgba(0,0,0,0.28);
     }
     .header-inner {
-      display: flex; align-items: center; justify-content: space-between; gap: 32px; height: 64px;
+      display: flex; align-items: center; justify-content: space-between; gap: 20px; height: 64px;
     }
-    .brand { font-family: "Outfit", sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
-    .nav { display: flex; align-items: center; gap: 24px; font-size: 14px; font-weight: 500; color: var(--muted); }
-    .nav a:hover { color: #fff; }
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .theme-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      background: var(--surface); color: var(--subtext); border: 1px solid var(--border);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.12); transition: transform 160ms, border-color 160ms, color 160ms;
+    }
+    .theme-btn:hover { color: var(--heading); border-color: var(--border-strong); transform: translateY(-1px); }
+    .brand { font-family: "Outfit", sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--heading); }
+    .nav { display: flex; align-items: center; gap: 22px; font-size: 14px; font-weight: 500; color: var(--muted); }
+    .nav a:hover { color: var(--heading); }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       padding: 10px 18px; border-radius: 10px; font-size: 13px; font-weight: 600;
-      border: 1px solid transparent; transition: background 160ms, border-color 160ms, color 160ms;
+      border: 1px solid transparent; transition: background 160ms, border-color 160ms, color 160ms, transform 160ms;
       white-space: nowrap;
     }
     .btn-gold { background: var(--gold); color: #090b10; }
     .btn-gold:hover { background: var(--gold-hover); }
     .btn-discord { background: var(--discord); color: #fff; }
     .btn-discord:hover { background: #4752c4; }
-    .btn-ghost { background: rgba(255,255,255,0.06); color: #fff; border-color: rgba(255,255,255,0.1); }
-    .btn-ghost:hover { background: rgba(255,255,255,0.12); }
-    .btn-white { background: #fff; color: #090b10; }
-    .btn-white:hover { background: #e2e8f0; }
+    .btn-ghost { background: var(--ghost-bg); color: var(--ghost-text); border-color: var(--border); }
+    .btn-ghost:hover { background: var(--ghost-bg-hover); }
+    .btn-white { background: var(--chip-active-bg); color: var(--chip-active-text); }
+    .btn-white:hover { opacity: 0.92; }
 
     /* Hero */
     .hero { padding: 48px 0 56px; }
     .hero-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 48px; align-items: center; }
-    .kicker { font-size: 12px; font-weight: 600; color: var(--gold); margin: 0 0 12px; }
+    .kicker { font-size: 12px; font-weight: 600; color: var(--gold-text); margin: 0 0 12px; }
+    html.dark .kicker { color: var(--gold); }
     .hero h1 {
       margin: 0; font-size: clamp(2.3rem, 4.3vw, 3.8rem); line-height: 1.06;
-      letter-spacing: -0.025em; font-weight: 600; color: #fff; text-wrap: balance;
+      letter-spacing: -0.025em; font-weight: 600; color: var(--heading); text-wrap: balance;
     }
     .hero-copy { color: var(--muted); font-size: 16px; line-height: 1.65; margin: 20px 0 0; max-width: 520px; }
     .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
@@ -84,19 +135,22 @@
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
       font-size: 12px; color: var(--muted);
     }
-    .hero-meta a:hover { color: var(--gold); }
+    .hero-meta a:hover { color: var(--gold-text); }
+    html.dark .hero-meta a:hover { color: var(--gold); }
 
     .scene-card {
       position: relative; height: 500px; border-radius: 16px;
-      border: 1px solid var(--border); background: var(--bg); overflow: hidden;
+      border: 1px solid var(--border); background: var(--surface); overflow: hidden;
+      box-shadow: var(--shadow-3d-static);
     }
     #tie-canvas-mount { width: 100%; height: 100%; cursor: grab; }
     #tie-canvas-mount:active { cursor: grabbing; }
     .scene-dock {
       position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
       display: flex; align-items: center; gap: 4px; padding: 6px;
-      background: rgba(15,19,28,0.95); border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(15,19,28,0.92); border: 1px solid rgba(255,255,255,0.12);
       border-radius: 12px; max-width: 94%; z-index: 10;
+      box-shadow: 0 10px 24px -8px rgba(0,0,0,0.45);
     }
     .scene-btn {
       padding: 6px 12px; border-radius: 8px; border: 0; background: transparent;
@@ -105,48 +159,53 @@
     .scene-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
     .scene-btn.active { background: var(--gold); color: #090b10; }
 
-    /* Stats Strip */
+    /* Stats Strip (3D Box) */
     .stats {
       margin-top: 44px; display: grid; grid-template-columns: repeat(4, 1fr);
-      border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+      border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
+      box-shadow: var(--shadow-3d-static); overflow: hidden;
     }
     .stat { padding: 20px 24px; border-right: 1px solid var(--border); }
     .stat:last-child { border-right: 0; }
-    .stat-val { font-family: "Outfit", sans-serif; font-size: 30px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+    .stat-val { font-family: "Outfit", sans-serif; font-size: 30px; font-weight: 600; color: var(--heading); font-variant-numeric: tabular-nums; }
     .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
     /* Sections */
     .section { padding: 68px 0; border-top: 1px solid var(--border); scroll-margin-top: 72px; }
     .section-head { max-width: 680px; margin-bottom: 36px; }
-    .section h2 { margin: 0; font-size: clamp(1.9rem, 3vw, 2.5rem); font-weight: 600; letter-spacing: -0.02em; color: #fff; }
+    .section h2 { margin: 0; font-size: clamp(1.9rem, 3vw, 2.5rem); font-weight: 600; letter-spacing: -0.02em; color: var(--heading); }
     .section-sub { color: var(--muted); font-size: 15px; line-height: 1.6; margin-top: 10px; }
 
-    /* Features Bento */
-    .features-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    /* Features Bento — 3D Elevated Cards */
+    .features-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
     .card {
       background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
       padding: 26px; display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: var(--shadow-3d);
+      transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
     }
-    .card:hover { border-color: var(--border-strong); }
+    .card:hover { transform: translateY(-4px); box-shadow: var(--shadow-3d-hover); border-color: var(--border-strong); }
     .card.wide { grid-column: span 2; }
     .card-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 14px; }
-    .card h3 { margin: 0; font-size: 22px; font-weight: 600; color: #fff; }
+    .card h3 { margin: 0; font-size: 22px; font-weight: 600; color: var(--heading); }
     .card p { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 10px 0 0; }
-    .highlights { list-style: none; padding: 16px 0 0; margin: 18px 0 0; border-top: 1px solid rgba(255,255,255,0.06); display: grid; gap: 8px; }
-    .highlights li { font-size: 13.5px; color: #cbd5e1; display: flex; gap: 10px; align-items: flex-start; }
+    .highlights { list-style: none; padding: 16px 0 0; margin: 18px 0 0; border-top: 1px solid var(--row-divider); display: grid; gap: 8px; }
+    .highlights li { font-size: 13.5px; color: var(--subtext); display: flex; gap: 10px; align-items: flex-start; }
     .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--gold); margin-top: 7px; flex-shrink: 0; }
-    .card-foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.06); }
-    .link-gold { color: var(--gold); font-size: 13px; font-weight: 600; }
-    .link-gold:hover { color: #f2c873; }
+    .card-foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--row-divider); }
+    .link-gold { color: var(--gold-text); font-size: 13px; font-weight: 600; }
+    html.dark .link-gold { color: var(--gold); }
+    .link-gold:hover { opacity: 0.85; }
 
     /* Commands */
     .cmd-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
     .search-input {
       width: 100%; max-width: 380px; padding: 10px 14px; border-radius: 10px;
-      background: var(--surface); border: 1px solid var(--border); color: #fff; font-size: 14px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--heading); font-size: 14px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
     }
-    .search-input:focus { outline: none; border-color: rgba(217,164,65,0.6); }
-    .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+    .search-input:focus { outline: none; border-color: rgba(217,164,65,0.75); }
+    .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
     .seg-btn {
       padding: 6px 12px; border: 0; border-radius: 7px; background: transparent;
       color: var(--muted); font-size: 12px; font-weight: 600;
@@ -155,62 +214,73 @@
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
     .chip {
       padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--surface); color: #cbd5e1; font-size: 12px; font-weight: 500;
+      background: var(--surface); color: var(--subtext); font-size: 12px; font-weight: 500;
     }
-    .chip.active { background: #fff; color: #090b10; border-color: #fff; }
-    .table-wrap { border-radius: 16px; border: 1px solid var(--border); background: var(--surface); overflow-x: auto; }
+    .chip.active { background: var(--chip-active-bg); color: var(--chip-active-text); border-color: var(--chip-active-bg); }
+    .table-wrap { border-radius: 16px; border: 1px solid var(--border); background: var(--surface); overflow-x: auto; box-shadow: var(--shadow-3d-static); }
     table { width: 100%; border-collapse: collapse; min-width: 680px; text-align: left; }
     th { padding: 14px 20px; font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
-    td { padding: 13px 20px; font-size: 13.5px; color: #cbd5e1; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
+    td { padding: 13px 20px; font-size: 13.5px; color: var(--subtext); border-bottom: 1px solid var(--row-divider); vertical-align: top; }
+    tbody tr:hover { background: var(--row-hover); }
     tr:last-child td { border-bottom: 0; }
-    .cmd-name { color: #f4d28b; font-family: "JetBrains Mono", monospace; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
-    .cmd-usage { color: #64748b; font-family: "JetBrains Mono", monospace; font-size: 11.5px; margin-top: 2px; }
+    .cmd-name { color: var(--gold-text); font-family: "JetBrains Mono", monospace; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+    .cmd-usage { color: var(--muted); font-family: "JetBrains Mono", monospace; font-size: 11.5px; margin-top: 2px; }
     .copy-mini {
-      padding: 6px 10px; border-radius: 7px; border: 0; background: rgba(255,255,255,0.06);
-      color: #e2e8f0; font-size: 12px; font-weight: 500;
+      padding: 6px 10px; border-radius: 7px; border: 0; background: var(--ghost-bg);
+      color: var(--ghost-text); font-size: 12px; font-weight: 500;
     }
-    .copy-mini:hover { background: rgba(255,255,255,0.12); }
+    .copy-mini:hover { background: var(--ghost-bg-hover); }
 
     /* Announcements */
     .announce-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 24px; }
     .field-lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
     .field {
-      width: 100%; padding: 9px 12px; border-radius: 9px; background: var(--bg);
-      border: 1px solid var(--border); color: #fff; font-size: 13.5px; font-family: inherit;
+      width: 100%; padding: 9px 12px; border-radius: 9px; background: var(--field-bg);
+      border: 1px solid var(--border); color: var(--heading); font-size: 13.5px; font-family: inherit;
     }
-    .field:focus { outline: none; border-color: rgba(217,164,65,0.6); }
-    .discord-box { border-radius: 16px; border: 1px solid var(--border); background: #1e1f22; overflow: hidden; display: flex; flex-direction: column; }
-    .discord-head { padding: 12px 20px; background: #2b2d31; border-bottom: 1px solid rgba(0,0,0,0.3); font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; }
+    .field:focus { outline: none; border-color: rgba(217,164,65,0.75); }
+    .discord-box {
+      border-radius: 16px; border: 1px solid rgba(255,255,255,0.08); background: #1e1f22;
+      overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow-3d-static);
+    }
+    .discord-head { padding: 12px 20px; background: #2b2d31; color: #f1f5f9; border-bottom: 1px solid rgba(0,0,0,0.3); font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; }
     .discord-body { padding: 28px; flex: 1; display: flex; align-items: center; }
     .discord-embed {
       background: #2b2d31; border-radius: 8px; padding: 18px 20px; max-width: 560px; width: 100%;
       box-shadow: inset 4px 0 0 #d9a441;
     }
     .swatch { width: 26px; height: 26px; border-radius: 7px; border: 2px solid transparent; }
-    .swatch.active { border-color: #fff; }
+    .swatch.active { border-color: var(--heading); }
 
-    /* Contact */
+    /* Contact & Ask */
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-    .mono-url { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #64748b; word-break: break-all; margin-top: 10px; }
+    .ask-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 36px; align-items: start; }
+    .ask-status { border-radius: 10px; padding: 10px 14px; font-size: 13px; margin-top: 4px; display: none; }
+    .ask-status.ok { display: block; background: rgba(16,185,129,0.12); color: #047857; border: 1px solid rgba(16,185,129,0.3); }
+    html.dark .ask-status.ok { color: #6ee7b7; }
+    .ask-status.err { display: block; background: rgba(244,63,94,0.12); color: #be123c; border: 1px solid rgba(244,63,94,0.3); }
+    html.dark .ask-status.err { color: #fda4af; }
+    .mono-url { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 10px; }
 
     /* Modal */
     .modal-back {
-      position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.78);
+      position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.72);
       display: none; align-items: center; justify-content: center; padding: 16px;
     }
     .modal-back.open { display: flex; }
     .modal {
       width: 100%; max-width: 500px; background: var(--surface);
       border: 1px solid var(--border-strong); border-radius: 16px; padding: 26px;
+      box-shadow: var(--shadow-3d-hover);
     }
 
     footer { border-top: 1px solid var(--border); padding: 32px 0; }
     .foot-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; font-size: 12.5px; color: var(--muted); }
     .foot-links { display: flex; flex-wrap: wrap; gap: 18px; }
-    .foot-links a:hover { color: #fff; }
+    .foot-links a:hover { color: var(--heading); }
 
     @media (max-width: 980px) {
-      .hero-grid, .announce-grid, .two-col { grid-template-columns: 1fr; }
+      .hero-grid, .announce-grid, .two-col, .ask-grid { grid-template-columns: 1fr; }
       .features-grid { grid-template-columns: 1fr; }
       .card.wide { grid-column: span 1; }
       .stats { grid-template-columns: repeat(2, 1fr); }
@@ -222,6 +292,14 @@
 </head>
 <body>
   <script>
+    // Apply saved theme immediately before paint to avoid flashing
+    (function () {
+      try {
+        var t = localStorage.getItem('tie_theme');
+        if (t === 'light') document.documentElement.classList.remove('dark');
+        else document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
     // Automatically forward Discord ?game=... match links straight to the live Chess Arena
     (function () {
       const p = new URLSearchParams(window.location.search);
@@ -240,8 +318,15 @@
         <a href="#announcements">Announcements</a>
         <a href="/chess.html">Chess</a>
         <a href="#contact">Contact</a>
+        <a href="#ask">Ask</a>
       </nav>
-      <a href="/chess.html" class="btn btn-gold">Play Chess</a>
+      <div class="header-actions">
+        <button type="button" id="themeToggleBtn" class="theme-btn" aria-label="Toggle dark or light mode">
+          <span id="themeIcon" aria-hidden="true">☀️</span>
+          <span id="themeLabel">Light</span>
+        </button>
+        <a href="/chess.html" class="btn btn-gold">Play Chess</a>
+      </div>
     </div>
   </header>
 
@@ -257,10 +342,10 @@
           <div class="hero-actions">
             <button type="button" id="heroInviteBtn" class="btn btn-gold">Add to Your Server</button>
             <a href="/chess.html" class="btn btn-ghost">Play Chess Arena</a>
-            <a href="#commands" style="font-size:14px;font-weight:500;color:#cbd5e1;padding:10px 8px;">Commands &rarr;</a>
+            <a href="#commands" style="font-size:14px;font-weight:500;color:var(--subtext);padding:10px 8px;">Commands &rarr;</a>
           </div>
           <div class="hero-meta">
-            <span>Created by <a href="#contact" class="font-mono" style="color:#e2e8f0;">@no0b_legend</a></span>
+            <span>Created by <a href="#contact" class="font-mono" style="color:var(--heading);">@no0b_legend</a></span>
             <span>&middot;</span>
             <a href="https://discord.gg/aS7swZmTd" target="_blank" rel="noopener noreferrer">Owner Server &#8599;</a>
             <span>&middot;</span>
@@ -407,7 +492,7 @@
           <div style="margin-top:28px;padding-top:20px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
             <div>
               <div style="font-size:12px;color:var(--muted);">Discord Handle</div>
-              <div class="font-mono" style="font-size:18px;font-weight:600;color:#fff;">@no0b_legend</div>
+              <div class="font-mono" style="font-size:18px;font-weight:600;color:var(--heading);">@no0b_legend</div>
             </div>
             <button type="button" id="copyHandleBtn" class="btn btn-gold">Copy @no0b_legend</button>
           </div>
@@ -454,20 +539,52 @@
         </div>
       </div>
     </section>
+    <section id="ask" class="container section">
+      <div class="card" style="padding:34px;">
+        <div class="ask-grid">
+          <div>
+            <p class="kicker">Direct Owner Inbox</p>
+            <h2>Ask a Question</h2>
+            <p class="section-sub">Got a question about Tie Bot, setup help, bug report, or feature idea? Write it here and Tie Bot forwards your message directly via Discord DM to both owners.</p>
+            <div style="margin-top:24px;padding-top:18px;border-top:1px solid var(--border);font-size:13px;color:var(--muted);">
+              <div style="margin-bottom:6px;">Delivered directly by Tie Bot DM to</div>
+              <div class="font-mono" style="color:var(--heading);font-weight:600;">@no0b_legend <span style="color:var(--muted);font-family:inherit;">&amp;</span> @cr.__.1410_41382</div>
+            </div>
+          </div>
+
+          <form id="askForm" style="display:flex;flex-direction:column;gap:14px;">
+            <div>
+              <label class="field-lbl" for="askSender">Your Name or Discord Username (optional)</label>
+              <input id="askSender" type="text" maxlength="80" class="field" placeholder="e.g. @alex or Alex" />
+            </div>
+            <div>
+              <label class="field-lbl" for="askMessage">Your Question or Message</label>
+              <textarea id="askMessage" rows="4" maxlength="1000" required class="field" placeholder="Ask anything about Tie Bot, report an issue, or suggest a feature..." style="resize:none;"></textarea>
+              <div id="askCount" style="margin-top:4px;text-align:right;font-size:11.5px;color:var(--muted);">0 / 1000</div>
+            </div>
+            <div id="askStatus" class="ask-status" role="status"></div>
+            <div>
+              <button type="submit" id="askSubmitBtn" class="btn btn-gold">Send Question to Owners</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
     <div class="container foot-inner">
       <div>
         <div class="brand" style="font-size:17px;">Tie</div>
-        <div style="margin-top:4px;">Creator on Discord: <strong class="font-mono" style="color:#e2e8f0;">@no0b_legend</strong></div>
+        <div style="margin-top:4px;">Creator on Discord: <strong class="font-mono" style="color:var(--heading);">@no0b_legend</strong></div>
       </div>
       <div class="foot-links">
         <a href="#features">Features</a>
         <a href="#commands">Commands</a>
         <a href="#announcements">Announcements</a>
+        <a href="#ask">Ask</a>
         <a href="/chess.html">Chess Arena</a>
-        <button type="button" id="footInviteBtn" style="background:none;border:0;color:var(--gold);font-weight:600;font-size:12.5px;padding:0;">Add to Server</button>
+        <button type="button" id="footInviteBtn" style="background:none;border:0;color:var(--gold-text);font-weight:600;font-size:12.5px;padding:0;">Add to Server</button>
       </div>
     </div>
   </footer>
@@ -478,9 +595,9 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px;">
         <div>
           <p class="kicker" style="margin:0 0 4px;">Bot Invite</p>
-          <h3 style="margin:0;font-size:22px;color:#fff;">Add Tie to your Discord server</h3>
+          <h3 style="margin:0;font-size:22px;color:var(--heading);">Add Tie to your Discord server</h3>
         </div>
-        <button type="button" id="closeModalBtn" style="background:none;border:0;color:#94a3b8;font-size:20px;line-height:1;">&times;</button>
+        <button type="button" id="closeModalBtn" style="background:none;border:0;color:var(--muted);font-size:20px;line-height:1;">&times;</button>
       </div>
       <p style="font-size:13.5px;color:var(--muted);line-height:1.55;margin:0 0 14px;">
         Paste the bot Application Client ID (17&ndash;20 digits) or OAuth2 invite URL below, or set <code>VITE_DISCORD_CLIENT_ID</code> in Render env vars to open Discord directly.
@@ -522,7 +639,7 @@
             ? '<a class="link-gold" href="/chess.html">Open live Chess Arena &rarr;</a>'
             : f.id === 'announcements'
             ? '<a class="link-gold" href="#announcements">Try announcement preview &rarr;</a>'
-            : `<a class="link-gold" style="color:#cbd5e1;" href="#commands">View ${f.category} commands &rarr;</a>`}
+            : `<a class="link-gold" style="color:var(--subtext);" href="#commands">View ${f.category} commands &rarr;</a>`}
         </div>
       </article>
     `).join('');
@@ -557,7 +674,7 @@
         <tr>
           <td><div class="cmd-name">${cmd.name}</div>${cmd.usage !== cmd.name ? `<div class="cmd-usage">${cmd.usage}</div>` : ''}</td>
           <td>${cmd.description}</td>
-          <td style="font-size:12px;color:#94a3b8;white-space:nowrap;text-transform:capitalize;">${cmd.category} &middot; <span style="color:${cmd.access === 'Admin' ? '#fcd34d' : '#94a3b8'};">${cmd.access}</span></td>
+          <td style="font-size:12px;color:var(--muted);white-space:nowrap;text-transform:capitalize;">${cmd.category} &middot; <span style="color:${cmd.access === 'Admin' ? 'var(--gold-text)' : 'var(--muted)'};">${cmd.access}</span></td>
           <td style="text-align:right;"><button type="button" class="copy-mini" data-copy="${cmd.usage.replace(/"/g, '&quot;')}">Copy</button></td>
         </tr>
       `).join('');
@@ -695,6 +812,74 @@
     document.getElementById('footInviteBtn').onclick = openInvite;
     document.getElementById('closeModalBtn').onclick = () => modal.classList.remove('open');
     modal.onclick = e => { if (e.target === modal) modal.classList.remove('open'); };
+
+    // Dark / Light Mode Toggle
+    const themeToggleBtn = document.getElementById('themeToggleBtn');
+    const themeIcon = document.getElementById('themeIcon');
+    const themeLabel = document.getElementById('themeLabel');
+    function syncThemeUi() {
+      const isDark = document.documentElement.classList.contains('dark');
+      themeIcon.textContent = isDark ? '☀️' : '🌙';
+      themeLabel.textContent = isDark ? 'Light' : 'Dark';
+      window.dispatchEvent(new CustomEvent('tie-theme-change', { detail: { theme: isDark ? 'dark' : 'light' } }));
+    }
+    syncThemeUi();
+    themeToggleBtn.onclick = () => {
+      document.documentElement.classList.toggle('dark');
+      const next = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+      try { localStorage.setItem('tie_theme', next); } catch {}
+      syncThemeUi();
+    };
+
+    // Ask a Question form
+    const askForm = document.getElementById('askForm');
+    const askSender = document.getElementById('askSender');
+    const askMessage = document.getElementById('askMessage');
+    const askCount = document.getElementById('askCount');
+    const askStatus = document.getElementById('askStatus');
+    const askSubmitBtn = document.getElementById('askSubmitBtn');
+    askMessage.addEventListener('input', () => {
+      askCount.textContent = askMessage.value.length + ' / 1000';
+    });
+    askForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cleaned = askMessage.value.trim();
+      if (cleaned.length < 3) {
+        askStatus.className = 'ask-status err';
+        askStatus.textContent = 'Please write at least a short message (3+ characters).';
+        return;
+      }
+      askSubmitBtn.disabled = true;
+      askSubmitBtn.textContent = 'Sending...';
+      askStatus.className = 'ask-status';
+      try {
+        const res = await fetch('/api/ask-question', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sender: askSender.value.trim().slice(0, 80),
+            message: cleaned.slice(0, 1000),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          askStatus.className = 'ask-status err';
+          askStatus.textContent = data.detail || 'Could not send your question right now.';
+          return;
+        }
+        askSender.value = '';
+        askMessage.value = '';
+        askCount.textContent = '0 / 1000';
+        askStatus.className = 'ask-status ok';
+        askStatus.textContent = 'Sent! Tie Bot will DM your question directly to both owners on Discord.';
+      } catch {
+        askStatus.className = 'ask-status err';
+        askStatus.textContent = 'Network error while sending. Please try again.';
+      } finally {
+        askSubmitBtn.disabled = false;
+        askSubmitBtn.textContent = 'Send Question to Owners';
+      }
+    });
   </script>
 
   <!-- Clean Three.js 3D Hero Centerpiece -->
@@ -715,8 +900,10 @@
         mount.appendChild(renderer.domElement);
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color('#090b10');
-        scene.fog = new THREE.FogExp2('#090b10', 0.048);
+        const isDarkInit = document.documentElement.classList.contains('dark');
+        const initBg = isDarkInit ? '#090b10' : '#e2e8f0';
+        scene.background = new THREE.Color(initBg);
+        scene.fog = new THREE.FogExp2(initBg, isDarkInit ? 0.048 : 0.036);
 
         const pmrem = new THREE.PMREMGenerator(renderer);
         scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -734,7 +921,17 @@
         controls.maxPolarAngle = Math.PI / 2 - 0.05;
         controls.update();
 
-        scene.add(new THREE.HemisphereLight('#c7d9f8', '#151923', 0.95));
+        const hemi = new THREE.HemisphereLight(isDarkInit ? '#c7d9f8' : '#ffffff', isDarkInit ? '#151923' : '#94a3b8', isDarkInit ? 0.95 : 1.15);
+        scene.add(hemi);
+        window.addEventListener('tie-theme-change', (ev) => {
+          const d = ev?.detail?.theme !== 'light';
+          const bg = d ? '#090b10' : '#e2e8f0';
+          scene.background = new THREE.Color(bg);
+          scene.fog = new THREE.FogExp2(bg, d ? 0.048 : 0.036);
+          hemi.color.set(d ? '#c7d9f8' : '#ffffff');
+          hemi.groundColor.set(d ? '#151923' : '#94a3b8');
+          hemi.intensity = d ? 0.95 : 1.15;
+        });
         const key = new THREE.DirectionalLight('#fff2db', 2.4);
         key.position.set(6, 9, 5.5);
         scene.add(key);
