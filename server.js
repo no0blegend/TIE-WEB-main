@@ -23,12 +23,15 @@ const VISITORS_FILE = path.resolve(__dirname, 'visitors-log.json');
 const OWNER_AUTH_FILE = path.resolve(__dirname, 'owner-auth.json');
 const LEADERBOARD_FILE = path.resolve(__dirname, 'chess-leaderboard.json');
 const BOT_SERVERS_FILE = path.resolve(__dirname, 'bot-servers.json');
+const ASK_QUESTIONS_FILE = path.resolve(__dirname, 'ask-questions.json');
 const IP_NAMES = new Map();
 const VISITORS = new Map();
 const OWNER_SESSIONS = new Map();
 const LEADERBOARD = new Map();
 const REPORTED_MATCH_IDS = new Set();
 let BOT_SERVERS_STATE = { serverCount: 0, totalMembers: 0, updatedAt: 0, servers: [] };
+let ASK_QUESTIONS = [];
+const QUESTION_LAST_SENT_BY_IP = new Map();
 let claimedOwnerAuth = null;
 
 try {
@@ -172,6 +175,32 @@ function saveBotServersToDisk() {
   } catch {}
 }
 
+try {
+  if (fs.existsSync(ASK_QUESTIONS_FILE)) {
+    const raw = JSON.parse(fs.readFileSync(ASK_QUESTIONS_FILE, 'utf8'));
+    if (Array.isArray(raw)) {
+      ASK_QUESTIONS = raw
+        .filter((q) => q && typeof q.id === 'string' && typeof q.message === 'string')
+        .slice(-200)
+        .map((q) => ({
+          id: q.id.slice(0, 32),
+          sender: typeof q.sender === 'string' && q.sender.trim() ? q.sender.trim().slice(0, 80) : 'Anonymous Visitor',
+          message: q.message.slice(0, 1000),
+          ip: typeof q.ip === 'string' ? q.ip.slice(0, 64) : '',
+          createdAt: Number(q.createdAt) || Date.now(),
+          deliveredAt: typeof q.deliveredAt === 'number' && q.deliveredAt > 0 ? q.deliveredAt : null,
+          deliveredTo: Array.isArray(q.deliveredTo) ? q.deliveredTo.map((x) => String(x).slice(0, 64)).slice(0, 10) : [],
+        }));
+    }
+  }
+} catch {}
+
+function saveQuestionsToDisk() {
+  try {
+    fs.writeFileSync(ASK_QUESTIONS_FILE, JSON.stringify(ASK_QUESTIONS.slice(-200), null, 2), 'utf8');
+  } catch {}
+}
+
 let pgPool = null;
 let storageMode = 'disk';
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
@@ -233,6 +262,15 @@ async function initPersistentStorage() {
           payload TEXT NOT NULL,
           updated_at BIGINT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS tie_questions (
+          id TEXT PRIMARY KEY,
+          sender TEXT NOT NULL,
+          message TEXT NOT NULL,
+          ip TEXT NOT NULL DEFAULT '',
+          created_at BIGINT NOT NULL,
+          delivered_at BIGINT,
+          delivered_to TEXT NOT NULL DEFAULT '[]'
+        );
       `);
       const profRes = await pgPool.query('SELECT ip, name FROM tie_profiles');
       for (const row of profRes.rows) {
@@ -271,8 +309,27 @@ async function initPersistentStorage() {
           BOT_SERVERS_STATE = normalizeBotServersSnapshot(JSON.parse(srvRes.rows[0].payload));
         } catch {}
       }
+      const qRes = await pgPool.query('SELECT id, sender, message, ip, created_at, delivered_at, delivered_to FROM tie_questions ORDER BY created_at ASC LIMIT 200');
+      if (qRes.rows.length > 0) {
+        ASK_QUESTIONS = qRes.rows.map((row) => {
+          let deliveredTo = [];
+          try {
+            const parsed = JSON.parse(row.delivered_to || '[]');
+            if (Array.isArray(parsed)) deliveredTo = parsed.map((x) => String(x).slice(0, 64));
+          } catch {}
+          return {
+            id: String(row.id).slice(0, 32),
+            sender: String(row.sender || 'Anonymous Visitor').slice(0, 80),
+            message: String(row.message || '').slice(0, 1000),
+            ip: String(row.ip || '').slice(0, 64),
+            createdAt: Number(row.created_at) || Date.now(),
+            deliveredAt: row.delivered_at ? Number(row.delivered_at) : null,
+            deliveredTo,
+          };
+        });
+      }
       storageMode = 'postgres';
-      console.log('[Storage] Connected PostgreSQL (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers loaded)');
+      console.log('[Storage] Connected PostgreSQL (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers, ' + ASK_QUESTIONS.length + ' questions loaded)');
       return;
     } catch (err) {
       console.error('[Storage] PostgreSQL connection failed, falling back:', err);
@@ -314,8 +371,15 @@ async function initPersistentStorage() {
           BOT_SERVERS_STATE = normalizeBotServersSnapshot(JSON.parse(srvData.result));
         } catch {}
       }
+      const qData = await upstashCmd(['GET', 'tie:questions']);
+      if (typeof qData?.result === 'string' && qData.result) {
+        try {
+          const parsed = JSON.parse(qData.result);
+          if (Array.isArray(parsed)) ASK_QUESTIONS = parsed.slice(-200);
+        } catch {}
+      }
       storageMode = 'upstash';
-      console.log('[Storage] Connected Upstash Redis (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers loaded)');
+      console.log('[Storage] Connected Upstash Redis (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers, ' + ASK_QUESTIONS.length + ' questions loaded)');
       return;
     } catch (err) {
       console.error('[Storage] Upstash connection failed, falling back:', err);
@@ -396,6 +460,28 @@ function persistBotServersToCloud(snapshot) {
   } else if (storageMode === 'upstash') {
     upstashCmd(['SET', 'tie:bot_servers', serialized]).catch(() => {});
   }
+}
+
+function persistQuestionToCloud(entry) {
+  if (pgPool) {
+    pgPool
+      .query(
+        'INSERT INTO tie_questions (id, sender, message, ip, created_at, delivered_at, delivered_to) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO UPDATE SET delivered_at = EXCLUDED.delivered_at, delivered_to = EXCLUDED.delivered_to',
+        [entry.id, entry.sender, entry.message, entry.ip, entry.createdAt, entry.deliveredAt, JSON.stringify(entry.deliveredTo)]
+      )
+      .catch((err) => console.error('[Storage] Failed to save question:', err));
+  } else if (storageMode === 'upstash') {
+    upstashCmd(['SET', 'tie:questions', JSON.stringify(ASK_QUESTIONS.slice(-200))]).catch(() => {});
+  }
+}
+
+function hasValidBotSyncKey(req) {
+  const configuredKey = typeof process.env.BOT_SYNC_KEY === 'string' ? process.env.BOT_SYNC_KEY.trim() : '';
+  if (!configuredKey) return true;
+  const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const altKey = typeof req.headers['x-bot-sync-key'] === 'string' ? req.headers['x-bot-sync-key'].trim() : '';
+  return safeEqualText(bearer || altKey, configuredKey);
 }
 
 function isIgnoredLeaderboardName(name) {
@@ -615,6 +701,7 @@ const OWNER_VISITORS_HTML = [
   '<div class="row" style="margin-top: 0;">',
   '<button id="tabVisitorsBtn" type="button">Visitors &amp; IPs</button>',
   '<button id="tabServersBtn" type="button" class="ghost">🌐 Bot Servers</button>',
+  '<button id="tabQuestionsBtn" type="button" class="ghost">📬 Questions</button>',
   '<button id="tabLbBtn" type="button" class="ghost">🏆 Edit Leaderboard</button>',
   '<button id="refreshBtn" type="button" class="ghost">Refresh</button>',
   '<button id="logoutBtn" type="button" class="ghost">Lock</button>',
@@ -644,6 +731,14 @@ const OWNER_VISITORS_HTML = [
   '<div style="overflow-x: auto;"><table><thead><tr>',
   '<th>#</th><th>Server Name</th><th>Server ID</th><th>Members</th><th>Bot Joined</th>',
   '</tr></thead><tbody id="serverRows"></tbody></table></div></div>',
+  '<div id="questionsPane" class="hidden">',
+  '<div class="row" style="justify-content: space-between;">',
+  '<div class="muted">Website questions forwarded via Tie Bot DM to <strong style="color:#fcd34d;">@no0b_legend</strong> &amp; <strong style="color:#fcd34d;">@cr.__.1410_41382</strong></div>',
+  '<div id="qMeta" class="muted">0 total</div>',
+  '</div>',
+  '<div style="overflow-x: auto;"><table><thead><tr>',
+  '<th>From</th><th>Question / Message</th><th>DM Status</th><th>Received</th>',
+  '</tr></thead><tbody id="questionRows"></tbody></table></div></div>',
   '<div id="leaderboardPane" class="hidden">',
   '<form id="lbAddForm" class="row" style="background:#0b111d;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);">',
   '<input id="lbNewName" type="text" placeholder="Player name" maxlength="40" required style="min-width:150px;flex:1;" />',
@@ -658,16 +753,38 @@ const OWNER_VISITORS_HTML = [
   '<th>#</th><th>Player Name</th><th>Wins</th><th>Losses</th><th>Draws</th><th>Points</th><th>Actions</th>',
   '</tr></thead><tbody id="lbRows"></tbody></table></div></div></div></div>',
   '<script>',
-  'let ownerToken = null; let mode = "login"; let activeTab = "visitors"; let cachedVisitors = []; let cachedLeaderboard = []; let cachedServersState = { serverCount: 0, totalMembers: 0, updatedAt: 0, servers: [] }; let resetArmed = false;',
+  'let ownerToken = null; let mode = "login"; let activeTab = "visitors"; let cachedVisitors = []; let cachedLeaderboard = []; let cachedQuestions = []; let cachedServersState = { serverCount: 0, totalMembers: 0, updatedAt: 0, servers: [] }; let resetArmed = false;',
   'function switchTab(next) {',
   '  activeTab = next;',
   '  document.getElementById("visitorsPane").classList.toggle("hidden", next !== "visitors");',
   '  document.getElementById("serversPane").classList.toggle("hidden", next !== "servers");',
+  '  document.getElementById("questionsPane").classList.toggle("hidden", next !== "questions");',
   '  document.getElementById("leaderboardPane").classList.toggle("hidden", next !== "leaderboard");',
   '  document.getElementById("tabVisitorsBtn").className = next === "visitors" ? "" : "ghost";',
   '  document.getElementById("tabServersBtn").className = next === "servers" ? "" : "ghost";',
+  '  document.getElementById("tabQuestionsBtn").className = next === "questions" ? "" : "ghost";',
   '  document.getElementById("tabLbBtn").className = next === "leaderboard" ? "" : "ghost";',
-  '  if (next === "leaderboard") loadLeaderboardAdmin(); else if (next === "servers") loadServersAdmin(); else renderRows();',
+  '  if (next === "leaderboard") loadLeaderboardAdmin(); else if (next === "servers") loadServersAdmin(); else if (next === "questions") loadQuestionsAdmin(); else renderRows();',
+  '}',
+  'function renderQuestionsAdmin() {',
+  '  const pending = cachedQuestions.filter((q) => !q.deliveredAt).length;',
+  '  document.getElementById("tabQuestionsBtn").textContent = "📬 Questions (" + cachedQuestions.length + ")";',
+  '  document.getElementById("qMeta").textContent = cachedQuestions.length + " total · " + pending + " pending DM";',
+  '  const tbody = document.getElementById("questionRows"); tbody.textContent = "";',
+  '  if (!cachedQuestions.length) {',
+  '    const tr = document.createElement("tr"); const td = document.createElement("td");',
+  '    td.colSpan = 4; td.className = "muted"; td.textContent = "No questions submitted yet.";',
+  '    tr.appendChild(td); tbody.appendChild(tr); return;',
+  '  }',
+  '  for (const q of cachedQuestions) {',
+  '    const tr = document.createElement("tr");',
+  '    const tdSender = document.createElement("td"); tdSender.style.fontWeight = "600"; tdSender.textContent = q.sender || "Anonymous Visitor";',
+  '    const tdMsg = document.createElement("td"); tdMsg.style.whiteSpace = "pre-wrap"; tdMsg.style.maxWidth = "420px"; tdMsg.textContent = q.message || "";',
+  '    const tdStatus = document.createElement("td");',
+  '    if (q.deliveredAt) { const toList = Array.isArray(q.deliveredTo) && q.deliveredTo.length ? q.deliveredTo.join(", ") : "owners"; tdStatus.style.color = "#6ee7b7"; tdStatus.textContent = "Sent to " + toList; } else { tdStatus.style.color = "#fcd34d"; tdStatus.textContent = "Pending bot DM"; }',
+  '    const tdTime = document.createElement("td"); tdTime.className = "muted"; tdTime.textContent = q.createdAt ? new Date(q.createdAt).toLocaleString() : "-";',
+  '    tr.append(tdSender, tdMsg, tdStatus, tdTime); tbody.appendChild(tr);',
+  '  }',
   '}',
   'function renderServersAdmin() {',
   '  const list = Array.isArray(cachedServersState.servers) ? cachedServersState.servers : [];',
@@ -789,11 +906,17 @@ const OWNER_VISITORS_HTML = [
   '  if (res.status === 401) return;',
   '  const data = await res.json(); cachedServersState = data; window.__tieStorageMode = data.storageMode || window.__tieStorageMode || "disk"; renderServersAdmin(); renderRows();',
   '}',
+  'async function loadQuestionsAdmin() {',
+  '  if (!ownerToken) return;',
+  '  const res = await fetch("/api/admin/questions", { headers: { Authorization: "Bearer " + ownerToken }, cache: "no-store" });',
+  '  if (res.status === 401) return;',
+  '  const data = await res.json(); cachedQuestions = Array.isArray(data.questions) ? data.questions : []; renderQuestionsAdmin();',
+  '}',
   'async function loadVisitors() {',
   '  if (!ownerToken) return;',
   '  const res = await fetch("/api/admin/visitors", { headers: { Authorization: "Bearer " + ownerToken }, cache: "no-store" });',
   '  if (res.status === 401) { ownerToken = null; document.getElementById("dashCard").classList.add("hidden"); document.getElementById("authCard").classList.remove("hidden"); return; }',
-  '  const data = await res.json(); cachedVisitors = Array.isArray(data.visitors) ? data.visitors : []; window.__tieStorageMode = data.storageMode || "disk"; await Promise.all([loadServersAdmin(), loadLeaderboardAdmin()]);',
+  '  const data = await res.json(); cachedVisitors = Array.isArray(data.visitors) ? data.visitors : []; window.__tieStorageMode = data.storageMode || "disk"; await Promise.all([loadServersAdmin(), loadQuestionsAdmin(), loadLeaderboardAdmin()]);',
   '}',
   'async function init() {',
   '  const res = await fetch("/api/admin/status", { cache: "no-store" }); const status = await res.json();',
@@ -845,10 +968,11 @@ const OWNER_VISITORS_HTML = [
   '});',
   'document.getElementById("tabVisitorsBtn").addEventListener("click", () => switchTab("visitors"));',
   'document.getElementById("tabServersBtn").addEventListener("click", () => switchTab("servers"));',
+  'document.getElementById("tabQuestionsBtn").addEventListener("click", () => switchTab("questions"));',
   'document.getElementById("tabLbBtn").addEventListener("click", () => switchTab("leaderboard"));',
   'document.getElementById("searchBox").addEventListener("input", renderRows);',
   'document.getElementById("srvSearchBox").addEventListener("input", renderServersAdmin);',
-  'document.getElementById("refreshBtn").addEventListener("click", () => activeTab === "leaderboard" ? loadLeaderboardAdmin() : (activeTab === "servers" ? loadServersAdmin() : loadVisitors()));',
+  'document.getElementById("refreshBtn").addEventListener("click", () => activeTab === "leaderboard" ? loadLeaderboardAdmin() : (activeTab === "servers" ? loadServersAdmin() : (activeTab === "questions" ? loadQuestionsAdmin() : loadVisitors())));',
   'document.getElementById("logoutBtn").addEventListener("click", () => { ownerToken = null; document.getElementById("dashCard").classList.add("hidden"); document.getElementById("authCard").classList.remove("hidden"); init(); });',
   'init();',
   '</script></body></html>'
@@ -1150,14 +1274,8 @@ app.get('/api/bot/stats', (_req, res) => {
 
 let lastBotServerSyncAt = 0;
 app.post('/api/bot/servers', (req, res) => {
-  const configuredKey = typeof process.env.BOT_SYNC_KEY === 'string' ? process.env.BOT_SYNC_KEY.trim() : '';
-  if (configuredKey) {
-    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
-    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const altKey = typeof req.headers['x-bot-sync-key'] === 'string' ? req.headers['x-bot-sync-key'].trim() : '';
-    if (!safeEqualText(bearer || altKey, configuredKey)) {
-      return res.status(401).json({ detail: 'Invalid BOT_SYNC_KEY.' });
-    }
+  if (!hasValidBotSyncKey(req)) {
+    return res.status(401).json({ detail: 'Invalid BOT_SYNC_KEY.' });
   }
   const now = Date.now();
   if (now - lastBotServerSyncAt < 3000) {
@@ -1172,6 +1290,96 @@ app.post('/api/bot/servers', (req, res) => {
   saveBotServersToDisk();
   persistBotServersToCloud(BOT_SERVERS_STATE);
   res.json({ ok: true, serverCount: BOT_SERVERS_STATE.serverCount, totalMembers: BOT_SERVERS_STATE.totalMembers, updatedAt: BOT_SERVERS_STATE.updatedAt });
+});
+
+app.post('/api/ask-question', (req, res) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const lastSent = QUESTION_LAST_SENT_BY_IP.get(ip) || 0;
+  if (now - lastSent < 20000) {
+    const waitSec = Math.ceil((20000 - (now - lastSent)) / 1000);
+    return res.status(429).json({ detail: 'Please wait ' + waitSec + 's before sending another question.' });
+  }
+  const cleanSenderRaw = typeof req.body?.sender === 'string' ? req.body.sender.replace(/[\u0000-\u001f\u007f]/g, ' ').trim() : '';
+  const cleanMsgRaw = typeof req.body?.message === 'string' ? req.body.message.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
+  if (cleanMsgRaw.length < 3) {
+    return res.status(400).json({ detail: 'Please write at least a short question (3+ characters).' });
+  }
+  const entry = {
+    id: crypto.randomBytes(8).toString('hex'),
+    sender: cleanSenderRaw ? cleanSenderRaw.slice(0, 80) : 'Anonymous Visitor',
+    message: cleanMsgRaw.slice(0, 1000),
+    ip,
+    createdAt: now,
+    deliveredAt: null,
+    deliveredTo: [],
+  };
+  QUESTION_LAST_SENT_BY_IP.set(ip, now);
+  ASK_QUESTIONS.push(entry);
+  if (ASK_QUESTIONS.length > 200) ASK_QUESTIONS = ASK_QUESTIONS.slice(-200);
+  saveQuestionsToDisk();
+  persistQuestionToCloud(entry);
+  res.json({ ok: true, id: entry.id });
+});
+
+app.get('/api/bot/questions/pending', (req, res) => {
+  if (!hasValidBotSyncKey(req)) {
+    return res.status(401).json({ detail: 'Invalid BOT_SYNC_KEY.' });
+  }
+  const pending = ASK_QUESTIONS.filter((q) => !q.deliveredAt)
+    .slice(0, 20)
+    .map((q) => ({ id: q.id, sender: q.sender, message: q.message, createdAt: q.createdAt }));
+  res.json({ questions: pending });
+});
+
+app.post('/api/bot/questions/ack', (req, res) => {
+  if (!hasValidBotSyncKey(req)) {
+    return res.status(401).json({ detail: 'Invalid BOT_SYNC_KEY.' });
+  }
+  const now = Date.now();
+  const resultsList = Array.isArray(req.body?.results) ? req.body.results : null;
+  const idsList = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const defaultTo = Array.isArray(req.body?.deliveredTo)
+    ? req.body.deliveredTo.map((x) => String(x).slice(0, 64)).slice(0, 10)
+    : [];
+  let ackedCount = 0;
+  if (resultsList) {
+    for (const r of resultsList) {
+      if (!r || typeof r.id !== 'string') continue;
+      const found = ASK_QUESTIONS.find((q) => q.id === r.id);
+      if (!found) continue;
+      found.deliveredAt = now;
+      found.deliveredTo = Array.isArray(r.deliveredTo)
+        ? r.deliveredTo.map((x) => String(x).slice(0, 64)).slice(0, 10)
+        : defaultTo;
+      persistQuestionToCloud(found);
+      ackedCount += 1;
+    }
+  } else {
+    for (const rawId of idsList) {
+      const found = ASK_QUESTIONS.find((q) => q.id === String(rawId || ''));
+      if (!found) continue;
+      found.deliveredAt = now;
+      found.deliveredTo = defaultTo;
+      persistQuestionToCloud(found);
+      ackedCount += 1;
+    }
+  }
+  if (ackedCount > 0) saveQuestionsToDisk();
+  res.json({ ok: true, ackedCount });
+});
+
+app.get('/api/admin/questions', (req, res) => {
+  if (!isValidOwnerBearer(req)) {
+    return res.status(401).json({ detail: 'Unauthorized. Owner login required.' });
+  }
+  const sorted = [...ASK_QUESTIONS].sort((a, b) => b.createdAt - a.createdAt);
+  res.json({
+    totalQuestions: sorted.length,
+    pendingCount: sorted.filter((q) => !q.deliveredAt).length,
+    storageMode,
+    questions: sorted,
+  });
 });
 
 app.get('/api/admin/leaderboard', (req, res) => {
