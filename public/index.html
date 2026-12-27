@@ -43,7 +43,7 @@
       --chip-active-text: #ffffff;
       --row-hover: rgba(88,101,242,0.045);
       --row-divider: rgba(15,23,42,0.08);
-      --shadow-3d: 0 3px 6px rgba(15,23,42,0.05), 0 16px 34px -10px rgba(15,23,42,0.16), 0 28px 54px -20px rgba(15,23,42,0.12), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -2px 0 rgba(15,23,42,0.06);
+      --shadow-3d: 0 3px 6px rgba(15,23,42,0.05), 0 14px 28px -10px rgba(15,23,42,0.16), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -2px 0 rgba(15,23,42,0.06);
       --shadow-3d-hover: 0 8px 16px rgba(15,23,42,0.08), 0 24px 44px -10px rgba(15,23,42,0.22), 0 36px 64px -22px rgba(88,101,242,0.18), inset 0 1px 0 rgba(255,255,255,1), inset 0 -2px 0 rgba(15,23,42,0.08);
       --shadow-inset: inset 0 2px 5px rgba(15,23,42,0.08), 0 1px 0 rgba(255,255,255,0.9);
       --canvas-bg: radial-gradient(ellipse 68% 52% at 16% 10%, rgba(217,164,65,0.14), transparent 62%), radial-gradient(ellipse 62% 50% at 84% 16%, rgba(88,101,242,0.16), transparent 64%), radial-gradient(ellipse 70% 55% at 50% 96%, rgba(16,185,129,0.09), transparent 66%), linear-gradient(180deg, #f3f6fb 0%, #e6ecf5 100%);
@@ -54,9 +54,9 @@
     html.dark {
       --bg: #07090f;
       --surface: rgba(17,22,34,0.92);
-      --surface-grad: linear-gradient(165deg, rgba(27,35,52,0.90), rgba(14,19,30,0.94));
-      --surface-grad-hover: linear-gradient(165deg, rgba(34,44,65,0.94), rgba(18,24,38,0.96));
-      --header-bg: linear-gradient(180deg, rgba(18,24,38,0.88), rgba(10,14,23,0.82));
+      --header-bg: linear-gradient(180deg, rgba(18,24,38,0.96), rgba(10,14,23,0.95));
+      --surface-grad: linear-gradient(165deg, rgba(25,33,49,0.96), rgba(14,19,30,0.97));
+      --surface-grad-hover: linear-gradient(165deg, rgba(32,42,62,0.98), rgba(18,24,38,0.98));
       --field-bg: rgba(8,12,20,0.88);
       --border: rgba(255,255,255,0.11);
       --border-strong: rgba(255,255,255,0.22);
@@ -77,7 +77,7 @@
       --chip-active-text: #090b10;
       --row-hover: rgba(129,140,248,0.06);
       --row-divider: rgba(255,255,255,0.07);
-      --shadow-3d: 0 3px 6px rgba(0,0,0,0.48), 0 16px 34px -8px rgba(0,0,0,0.72), 0 30px 60px -18px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,255,255,0.12), inset 0 -2px 0 rgba(0,0,0,0.38);
+      --shadow-3d: 0 3px 6px rgba(0,0,0,0.45), 0 16px 30px -10px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.11), inset 0 -2px 0 rgba(0,0,0,0.38);
       --shadow-3d-hover: 0 8px 16px rgba(0,0,0,0.54), 0 24px 46px -10px rgba(0,0,0,0.8), 0 36px 70px -20px rgba(88,101,242,0.24), inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -2px 0 rgba(0,0,0,0.42);
       --shadow-inset: inset 0 2px 6px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.06);
       --canvas-bg: radial-gradient(ellipse 68% 52% at 16% 10%, rgba(217,164,65,0.15), transparent 62%), radial-gradient(ellipse 62% 50% at 84% 16%, rgba(88,101,242,0.20), transparent 64%), radial-gradient(ellipse 70% 55% at 50% 96%, rgba(16,185,129,0.11), transparent 66%), #07090f;
@@ -101,61 +101,64 @@
     a { color: inherit; text-decoration: none; }
     button { font-family: inherit; cursor: pointer; }
 
-    /* Non-Chess 3D Atmospheric Background */
+    /* Non-Chess 3D Atmospheric Background (GPU-composited for 60fps scrolling) */
     .main-bg {
       position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
+      contain: strict; transform: translateZ(0);
       background: var(--canvas-bg);
     }
     .main-orb {
-      position: absolute; border-radius: 9999px; filter: blur(78px); opacity: 0.5;
-      animation: mainOrbDrift 16s ease-in-out infinite alternate;
+      position: absolute; border-radius: 9999px; opacity: 0.8;
+      will-change: transform;
+      animation: mainOrbDrift 18s ease-in-out infinite alternate;
     }
     .main-orb-gold {
-      width: 380px; height: 380px; top: -80px; left: -60px;
-      background: radial-gradient(circle, rgba(217,164,65,0.36), transparent 70%);
+      width: 580px; height: 580px; top: -160px; left: -140px;
+      background: radial-gradient(circle, rgba(217,164,65,0.22) 0%, rgba(217,164,65,0.08) 38%, transparent 70%);
     }
     .main-orb-indigo {
-      width: 440px; height: 440px; top: 8%; right: -100px;
-      background: radial-gradient(circle, rgba(88,101,242,0.40), transparent 70%);
+      width: 640px; height: 640px; top: -40px; right: -180px;
+      background: radial-gradient(circle, rgba(88,101,242,0.26) 0%, rgba(88,101,242,0.09) 40%, transparent 70%);
       animation-delay: -6s;
     }
     .main-orb-emerald {
-      width: 400px; height: 320px; bottom: -100px; left: 38%;
-      background: radial-gradient(circle, rgba(16,185,129,0.24), transparent 72%);
+      width: 620px; height: 480px; bottom: -160px; left: 30%;
+      background: radial-gradient(circle, rgba(16,185,129,0.16) 0%, rgba(16,185,129,0.06) 42%, transparent 72%);
       animation-delay: -10s;
     }
     @keyframes mainOrbDrift {
-      0% { transform: translate3d(0,0,0) scale(1); }
-      100% { transform: translate3d(28px,20px,0) scale(1.08); }
+      0% { transform: translate3d(0,0,0); }
+      100% { transform: translate3d(24px,18px,0); }
     }
     .main-grid-wrap {
       position: absolute; left: -24%; right: -24%; bottom: -16%; height: 66vh;
-      perspective: 720px;
+      perspective: 720px; overflow: hidden;
       -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.48) 44%, transparent 90%);
       mask-image: linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.48) 44%, transparent 90%);
     }
     .main-grid-floor {
-      width: 100%; height: 220%;
+      width: 100%; height: 260%; position: absolute; bottom: 0; left: 0;
       transform-origin: bottom center;
-      transform: rotateX(66deg);
+      transform: rotateX(66deg) translate3d(0,0,0);
+      will-change: transform;
       background-image:
         linear-gradient(to right, var(--grid-line-a) 1px, transparent 1px),
         linear-gradient(to bottom, var(--grid-line-b) 1px, transparent 1px);
       background-size: 72px 72px;
-      animation: mainGridScroll 18s linear infinite;
+      animation: mainGridScroll 14s linear infinite;
     }
     @keyframes mainGridScroll {
-      from { background-position: 0 0, 0 0; }
-      to { background-position: 0 72px, 0 72px; }
+      from { transform: rotateX(66deg) translate3d(0,0,0); }
+      to { transform: rotateX(66deg) translate3d(0,72px,0); }
     }
     .main-bg-shape {
       position: absolute; user-select: none; opacity: var(--shape-opacity);
-      filter: drop-shadow(0 24px 36px rgba(0,0,0,0.55));
-      animation: mainShapeFloat 13s ease-in-out infinite alternate;
+      will-change: transform;
+      animation: mainShapeFloat 14s ease-in-out infinite alternate;
     }
     @keyframes mainShapeFloat {
-      0% { transform: translateY(0px) rotate(-5deg); }
-      100% { transform: translateY(-22px) rotate(6deg); }
+      0% { transform: translate3d(0,0,0) rotate(-5deg); }
+      100% { transform: translate3d(0,-18px,0) rotate(5deg); }
     }
 
     .page-layer { position: relative; z-index: 1; }
@@ -164,8 +167,7 @@
       position: sticky; top: 0; z-index: 50;
       background: var(--header-bg);
       border-bottom: 1px solid var(--border);
-      box-shadow: 0 10px 30px -10px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.08);
-      backdrop-filter: blur(14px);
+      box-shadow: 0 8px 24px -10px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08);
     }
     .header-inner {
       display: flex; align-items: center; justify-content: space-between; gap: 20px; height: 64px;
@@ -245,16 +247,16 @@
     .scene-card {
       position: relative; height: 500px; border-radius: 18px;
       border: 1px solid var(--border); background: var(--surface-grad); overflow: hidden;
-      box-shadow: var(--shadow-3d); backdrop-filter: blur(12px);
+      box-shadow: var(--shadow-3d);
     }
     #tie-canvas-mount { width: 100%; height: 100%; cursor: grab; }
     #tie-canvas-mount:active { cursor: grabbing; }
     .scene-dock {
       position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
       display: flex; align-items: center; gap: 4px; padding: 6px;
-      background: rgba(12,16,25,0.92); border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(12,16,25,0.94); border: 1px solid rgba(255,255,255,0.14);
       border-radius: 12px; max-width: 94%; z-index: 10;
-      box-shadow: 0 12px 26px -6px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.1);
+      box-shadow: 0 12px 24px -6px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.1);
     }
     .scene-btn {
       padding: 6px 12px; border-radius: 8px; border: 0; background: transparent;
@@ -265,12 +267,10 @@
       background: linear-gradient(180deg, #f0be5b, #d4982f); color: #090b10;
       box-shadow: 0 2px 0 #8a5d10;
     }
-
-    /* Stats Strip (3D Box) */
     .stats {
       margin-top: 44px; display: grid; grid-template-columns: repeat(5, 1fr);
       border: 1px solid var(--border); border-radius: 18px; background: var(--surface-grad);
-      box-shadow: var(--shadow-3d); backdrop-filter: blur(12px); overflow: hidden;
+      box-shadow: var(--shadow-3d); overflow: hidden;
     }
     .stat { padding: 20px 22px; border-right: 1px solid var(--border); }
     .stat:last-child { border-right: 0; }
@@ -290,7 +290,7 @@
     .card {
       background: var(--surface-grad); border: 1px solid var(--border); border-radius: 18px;
       padding: 26px; display: flex; flex-direction: column; justify-content: space-between;
-      box-shadow: var(--shadow-3d); backdrop-filter: blur(12px);
+      box-shadow: var(--shadow-3d);
       transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease, border-color 200ms ease, background 200ms ease;
     }
     .card:hover {
@@ -344,7 +344,7 @@
     }
     .table-wrap {
       border-radius: 18px; border: 1px solid var(--border); background: var(--surface-grad);
-      overflow-x: auto; box-shadow: var(--shadow-3d); backdrop-filter: blur(12px);
+      overflow-x: auto; box-shadow: var(--shadow-3d);
     }
     table { width: 100%; border-collapse: collapse; min-width: 680px; text-align: left; }
     th { padding: 14px 20px; font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
@@ -407,7 +407,7 @@
 
     footer {
       border-top: 1px solid var(--border); padding: 32px 0;
-      background: var(--header-bg); backdrop-filter: blur(12px);
+      background: var(--header-bg);
     }
     .foot-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; font-size: 12.5px; color: var(--muted); }
     .foot-links { display: flex; flex-wrap: wrap; gap: 18px; }
@@ -1070,7 +1070,7 @@
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.12;
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
         renderer.setSize(mount.clientWidth || 640, mount.clientHeight || 480);
         mount.appendChild(renderer.domElement);
 
@@ -1194,13 +1194,21 @@
 
         const clock = new THREE.Clock();
         let t = 0;
+        let isHeroVisible = true;
+        let rafPending = false;
+        const _tp = new THREE.Vector3();
+        const _tl = new THREE.Vector3();
         function animate() {
+          if (!isHeroVisible || document.hidden) { rafPending = false; return; }
+          rafPending = true;
           requestAnimationFrame(animate);
           const dt = Math.min(clock.getDelta(), 0.05);
           t += dt;
           if (targetPreset) {
-            camera.position.lerp(new THREE.Vector3(...targetPreset.p), 0.08);
-            controls.target.lerp(new THREE.Vector3(...targetPreset.t), 0.08);
+            _tp.set(...targetPreset.p);
+            _tl.set(...targetPreset.t);
+            camera.position.lerp(_tp, 0.08);
+            controls.target.lerp(_tl, 0.08);
           }
           if (autoRot) stage.rotation.y += dt * 0.16;
           tie.position.y = 1.05 + Math.sin(t * 1.15) * 0.06;
@@ -1208,6 +1216,19 @@
           controls.update();
           renderer.render(scene, camera);
         }
+        function resumeHero() {
+          if (!rafPending && isHeroVisible && !document.hidden) {
+            clock.getDelta();
+            animate();
+          }
+        }
+        if ('IntersectionObserver' in window) {
+          new IntersectionObserver((entries) => {
+            isHeroVisible = entries[0]?.isIntersecting !== false;
+            if (isHeroVisible) resumeHero();
+          }, { threshold: 0.01 }).observe(mount);
+        }
+        document.addEventListener('visibilitychange', resumeHero);
         animate();
       } catch (e) {
         mount.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:14px;">3D view unavailable in this browser.</div>';
