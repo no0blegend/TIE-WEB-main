@@ -2086,32 +2086,23 @@ app.get('/api/config', (_req, res) => {
   res.json({ inviteUrl });
 });
 
-const chessHtmlPath = path.join(__dirname, 'public', 'chess.html');
-const indexHtmlPath = path.join(__dirname, 'public', 'index.html');
-function sendChessOrIndex(res) {
-  if (fs.existsSync(chessHtmlPath)) {
-    return res.sendFile(chessHtmlPath);
-  }
-  return res.sendFile(indexHtmlPath);
-}
-
 app.get(['/chess', '/chess/', '/play/:id'], (_req, res) => {
-  sendChessOrIndex(res);
+  res.sendFile(path.join(__dirname, 'public', 'chess.html'));
 });
 
 app.get('/', (req, res) => {
   if (req.query && req.query.game) {
-    return sendChessOrIndex(res);
+    return res.sendFile(path.join(__dirname, 'public', 'chess.html'));
   }
-  res.sendFile(indexHtmlPath);
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('*', (req, res) => {
   if (req.query && req.query.game) {
-    return sendChessOrIndex(res);
+    return res.sendFile(path.join(__dirname, 'public', 'chess.html'));
   }
-  res.sendFile(indexHtmlPath);
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 const port = Number(process.env.PORT || 3000);
