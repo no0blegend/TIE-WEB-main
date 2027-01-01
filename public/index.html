@@ -582,6 +582,11 @@
     .login-note { margin-bottom: 10px; padding: 8px 11px; border-radius: 10px; font-size: 11.5px; line-height: 1.45; }
     .login-err { background: rgba(244,63,94,0.14); border: 1px solid rgba(244,63,94,0.4); color: #fecdd3; }
     .login-hint { background: rgba(217,164,65,0.12); border: 1px solid rgba(217,164,65,0.35); color: #fde68a; }
+    .login-match { font-size: 11px; font-weight: 600; margin: -5px 0 8px 4px; }
+    .login-match.ok { color: #6ee7b7; }
+    .login-match.bad { color: #fda4af; }
+    .login-field input.pw-ok { border-color: rgba(52,211,153,0.65); }
+    .login-field input.pw-bad { border-color: rgba(251,113,133,0.65); }
     .login-or { display: flex; align-items: center; gap: 12px; margin: 14px 0 10px; font-size: 11px; color: #94a3b8; }
     .login-or span { flex: 1; height: 1px; background: rgba(255,255,255,0.1); }
     .login-foot { text-align: center; font-size: 12px; color: #cbd5e1; margin: 0; }
@@ -1194,9 +1199,13 @@
             <input id="authPassword" type="password" placeholder="Password" autocomplete="current-password" maxlength="128" required />
             <button type="button" id="togglePwBtn" class="login-eye" aria-label="Show password">Show</button>
           </div>
-          <div class="login-field" id="confirmPwWrap" style="display:none;">
-            <span class="login-ico" aria-hidden="true">&#128274;</span>
-            <input id="authConfirmPassword" type="password" placeholder="Confirm Password" autocomplete="new-password" maxlength="128" />
+          <div id="confirmPwWrap" style="display:none;">
+            <div class="login-field">
+              <span class="login-ico" aria-hidden="true">&#128274;</span>
+              <input id="authConfirmPassword" type="password" placeholder="Confirm Password" autocomplete="new-password" maxlength="128" />
+              <button type="button" id="toggleConfirmPwBtn" class="login-eye" aria-label="Show confirm password">Show</button>
+            </div>
+            <div id="confirmMatchHint" class="login-match" style="display:none;"></div>
           </div>
           <div class="login-row">
             <label><input type="checkbox" id="authRemember" checked /> Remember me</label>
@@ -1697,10 +1706,35 @@
       const forgotBtn = document.getElementById('forgotPwBtn');
       const forgotHint = document.getElementById('forgotHint');
       const togglePw = document.getElementById('togglePwBtn');
+      const toggleConfirmPw = document.getElementById('toggleConfirmPwBtn');
+      const confirmMatchHint = document.getElementById('confirmMatchHint');
 
       let authMode = 'login';
       let currentUser = null;
       let memoryToken = '';
+      window.__tieAuthToken = '';
+
+      function updateMatchHint() {
+        if (!confirmMatchHint) return;
+        const cVal = cInput.value;
+        if (authMode !== 'signup' || !cVal.length) {
+          confirmMatchHint.style.display = 'none';
+          cInput.classList.remove('pw-ok', 'pw-bad');
+          return;
+        }
+        const matched = pInput.value === cVal;
+        confirmMatchHint.textContent = matched
+          ? 'Passwords match'
+          : 'Passwords do not match (' + pInput.value.length + ' vs ' + cVal.length + ' chars)';
+        confirmMatchHint.className = 'login-match ' + (matched ? 'ok' : 'bad');
+        confirmMatchHint.style.display = 'block';
+        cInput.classList.toggle('pw-ok', matched);
+        cInput.classList.toggle('pw-bad', !matched);
+      }
+
+      function clearAuthErr() {
+        if (errBox.style.display !== 'none') errBox.style.display = 'none';
+      }
 
       function setAuthUi(user) {
         currentUser = user || null;
@@ -1724,6 +1758,10 @@
         heading.innerHTML = isLogin ? 'Welcome <span>Back!</span>' : 'Create <span>Account</span>';
         cWrap.style.display = isLogin ? 'none' : 'block';
         cInput.required = !isLogin;
+        cInput.value = '';
+        cInput.type = 'password';
+        if (toggleConfirmPw) toggleConfirmPw.textContent = 'Show';
+        updateMatchHint();
         pInput.autocomplete = isLogin ? 'current-password' : 'new-password';
         forgotBtn.style.display = isLogin ? 'inline' : 'none';
         submitBtn.textContent = isLogin ? 'Login' : 'Create Account';
@@ -1764,12 +1802,21 @@
       tabLogin.onclick = () => setMode('login');
       tabSignup.onclick = () => setMode('signup');
       forgotBtn.onclick = () => { forgotHint.style.display = forgotHint.style.display === 'none' ? 'block' : 'none'; };
+      uInput.addEventListener('input', clearAuthErr);
+      pInput.addEventListener('input', () => { clearAuthErr(); updateMatchHint(); });
+      cInput.addEventListener('input', () => { clearAuthErr(); updateMatchHint(); });
       togglePw.onclick = () => {
         const show = pInput.type === 'password';
         pInput.type = show ? 'text' : 'password';
-        cInput.type = show ? 'text' : 'password';
         togglePw.textContent = show ? 'Hide' : 'Show';
       };
+      if (toggleConfirmPw) {
+        toggleConfirmPw.onclick = () => {
+          const show = cInput.type === 'password';
+          cInput.type = show ? 'text' : 'password';
+          toggleConfirmPw.textContent = show ? 'Hide' : 'Show';
+        };
+      }
 
       const initialSw = document.getElementById('authSwitchBtn');
       if (initialSw) initialSw.onclick = () => setMode('signup');
@@ -1780,6 +1827,7 @@
         if (memoryToken) headers.Authorization = 'Bearer ' + memoryToken;
         try { await fetch('/api/auth/logout', { method: 'POST', headers, credentials: 'include' }); } catch {}
         memoryToken = '';
+        window.__tieAuthToken = '';
         setAuthUi(null);
       };
 
@@ -1828,10 +1876,12 @@
           }
           if (data.user && data.token) {
             memoryToken = data.token;
+            window.__tieAuthToken = data.token;
             try { localStorage.setItem('tie_chess_player_name', data.user.username); } catch {}
             setAuthUi(data.user);
             pInput.value = '';
             cInput.value = '';
+            updateMatchHint();
             closeLogin();
           }
         } catch {
@@ -1945,7 +1995,13 @@
       let activeId = null;
       let reasoning = false;
       let sending = false;
+      let pendingUserText = '';
       let cachedUser = null;
+      function aiHeaders(extra) {
+        const h = Object.assign({ 'X-Requested-With': 'TieAuth' }, extra || {});
+        if (window.__tieAuthToken) h.Authorization = 'Bearer ' + window.__tieAuthToken;
+        return h;
+      }
 
       function updateSwitchUi() {
         const meta = PROVIDER_META[provider] || PROVIDER_META.gemini;
@@ -2041,7 +2097,7 @@
               const r = await fetch('/api/ai/threads/' + encodeURIComponent(t.id), {
                 method: 'DELETE',
                 credentials: 'include',
-                headers: { 'X-Requested-With': 'TieAuth' }
+                headers: aiHeaders()
               });
               if (!r.ok) { const d = await r.json().catch(() => ({})); showErr(d.detail || 'Could not delete chat.'); return; }
               threads = threads.filter(x => x.id !== t.id);
@@ -2118,6 +2174,13 @@
             }
           });
         }
+        if (sending && pendingUserText) {
+          const pu = document.createElement('div');
+          pu.className = 'ai-msg-user';
+          pu.style.opacity = '0.94';
+          pu.textContent = pendingUserText;
+          list.appendChild(pu);
+        }
         if (sending) {
           const row = document.createElement('div');
           row.className = 'ai-msg-bot';
@@ -2127,7 +2190,7 @@
           const b = document.createElement('div');
           b.className = 'ai-msg-bot-bubble';
           b.style.color = '#c4b5fd';
-          b.textContent = 'Thinking...';
+          b.textContent = PROVIDER_META[provider].label + ' is replying...';
           row.append(ico, b);
           list.appendChild(row);
         }
@@ -2137,7 +2200,11 @@
 
       async function loadThreads() {
         try {
-          const r = await fetch('/api/ai/threads', { credentials: 'include', cache: 'no-store' });
+          const r = await fetch('/api/ai/threads', {
+            credentials: 'include',
+            cache: 'no-store',
+            headers: aiHeaders()
+          });
           const d = await r.json().catch(() => ({}));
           if (!r.ok) { showErr(d.detail || 'Could not load saved chats.'); return; }
           threads = Array.isArray(d.threads) ? d.threads : [];
@@ -2155,6 +2222,7 @@
         const text = (typeof override === 'string' ? override : input.value).trim();
         if (!text || sending) return;
         showErr('');
+        pendingUserText = text;
         sending = true;
         sendBtn.disabled = true;
         if (typeof override !== 'string') input.value = '';
@@ -2163,7 +2231,7 @@
           const r = await fetch('/api/ai/chat', {
             method: 'POST',
             credentials: 'include',
-            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'TieAuth' },
+            headers: aiHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ message: text, threadId: activeId || undefined, reasoning, provider })
           });
           const d = await r.json().catch(() => ({}));
@@ -2186,6 +2254,7 @@
           if (typeof override !== 'string') input.value = text;
         } finally {
           sending = false;
+          pendingUserText = '';
           sendBtn.disabled = false;
           renderBody();
         }
