@@ -87,7 +87,36 @@ function normalizeAiProvider(val) {
   return val === 'claude' || val === 'grok' ? val : 'gemini';
 }
 
+function resolveGrokOrGroqConfig() {
+  const groqKeyEnv = (process.env.GROQ_API_KEY || '').trim();
+  const xaiKeyEnv = (process.env.XAI_API_KEY || '').trim();
+  const useGroq = Boolean(groqKeyEnv) || xaiKeyEnv.startsWith('gsk_');
+  if (useGroq) {
+    const model = (process.env.GROQ_MODEL || '').trim() || 'llama-3.3-70b-versatile';
+    return {
+      isGroq: true,
+      apiKey: groqKeyEnv || xaiKeyEnv,
+      endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+      model,
+      label: 'Groq',
+      subtitle: 'GroqCloud · ' + model,
+      envName: groqKeyEnv ? 'GROQ_API_KEY' : 'XAI_API_KEY',
+    };
+  }
+  const model = (process.env.GROK_MODEL || '').trim() || 'grok-4.7';
+  return {
+    isGroq: false,
+    apiKey: xaiKeyEnv,
+    endpoint: 'https://api.x.ai/v1/chat/completions',
+    model,
+    label: 'Grok',
+    subtitle: 'xAI · ' + model,
+    envName: 'XAI_API_KEY',
+  };
+}
+
 function getAiProvidersStatus() {
+  const third = resolveGrokOrGroqConfig();
   return {
     gemini: {
       id: 'gemini',
@@ -103,9 +132,9 @@ function getAiProvidersStatus() {
     },
     grok: {
       id: 'grok',
-      label: 'Grok',
-      subtitle: 'xAI · ' + ((process.env.GROK_MODEL || '').trim() || 'grok-4.7'),
-      configured: Boolean((process.env.XAI_API_KEY || '').trim()),
+      label: third.label,
+      subtitle: third.subtitle,
+      configured: Boolean(third.apiKey),
     },
   };
 }
@@ -2288,30 +2317,28 @@ app.post('/api/ai/chat', async (req, res) => {
       if (!apiRes.ok) throw new Error('CLAUDE_ERROR:' + apiRes.status + ':' + (data?.error?.message || 'HTTP ' + apiRes.status));
       replyText = Array.isArray(data.content) ? data.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim() : '';
     } else {
-      const xaiKey = (process.env.XAI_API_KEY || '').trim();
-      if (!xaiKey) {
-        return res.status(503).json({ detail: 'Grok is not configured yet. Add XAI_API_KEY in Render Environment Variables to switch to Grok.' });
+      const third = resolveGrokOrGroqConfig();
+      if (!third.apiKey) {
+        return res.status(503).json({ detail: 'Grok/Groq is not configured yet. Add GROQ_API_KEY (from console.groq.com) or XAI_API_KEY (from console.x.ai) in Render Environment Variables.' });
       }
-      if (xaiKey.startsWith('gsk_')) {
-        return res.status(503).json({ detail: 'That key starts with gsk_ (GroqCloud from console.groq.com). For xAI Grok, create an API key at console.x.ai and set it as XAI_API_KEY.' });
-      }
-      const grokModel = (process.env.GROK_MODEL || '').trim() || 'grok-4.7';
-      const apiRes = await fetch('https://api.x.ai/v1/chat/completions', {
+      const apiRes = await fetch(third.endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + xaiKey },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + third.apiKey },
         signal: AbortSignal.timeout(45000),
         body: JSON.stringify({
-          model: grokModel,
+          model: third.model,
+          max_tokens: reasoning ? 4096 : 1024,
           messages: [{ role: 'system', content: systemPrompt }, ...normalizedPrior, { role: 'user', content: messageText }],
         }),
       });
       const data = await apiRes.json().catch(() => ({}));
-      if (!apiRes.ok) throw new Error('GROK_ERROR:' + apiRes.status + ':' + (typeof data?.error === 'string' ? data.error : (data?.error?.message || 'HTTP ' + apiRes.status)));
+      if (!apiRes.ok) throw new Error((third.isGroq ? 'GROQ' : 'GROK') + '_ERROR:' + apiRes.status + ':' + (typeof data?.error === 'string' ? data.error : (data?.error?.message || 'HTTP ' + apiRes.status)));
       replyText = String(data?.choices?.[0]?.message?.content || '').trim();
     }
 
     if (!replyText) {
-      return res.status(502).json({ detail: (provider === 'claude' ? 'Claude' : provider === 'grok' ? 'Grok' : 'Gemini') + ' returned an empty response. Please try again.' });
+      const thirdLabel = provider === 'grok' ? resolveGrokOrGroqConfig().label : provider === 'claude' ? 'Claude' : 'Gemini';
+      return res.status(502).json({ detail: thirdLabel + ' returned an empty response. Please try again.' });
     }
     const now = Date.now();
     if (!thread) {
@@ -2350,15 +2377,28 @@ app.post('/api/ai/chat', async (req, res) => {
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Upstream AI error';
     console.error('[AI Chat:' + provider + '] Error:', msg);
-    const envName = provider === 'claude' ? 'ANTHROPIC_API_KEY' : provider === 'grok' ? 'XAI_API_KEY' : 'GEMINI_API_KEY';
-    const label = provider === 'claude' ? 'Claude' : provider === 'grok' ? 'Grok' : 'Gemini';
-    if (/API_KEY_INVALID|PERMISSION_DENIED|invalid x-api-key|Incorrect API key|401|403/i.test(msg)) {
+    const thirdCfg = resolveGrokOrGroqConfig();
+    const envName = provider === 'claude' ? 'ANTHROPIC_API_KEY' : provider === 'grok' ? thirdCfg.envName : 'GEMINI_API_KEY';
+    const label = provider === 'claude' ? 'Claude' : provider === 'grok' ? thirdCfg.label : 'Gemini';
+    const cleanDetail = msg
+      .replace(/^(CLAUDE|GROK|GROQ)_ERROR:\d+:/, '')
+      .replace(/(sk-|gsk_|xai-|AIza)[A-Za-z0-9_-]{8,}/g, '[redacted]')
+      .trim()
+      .slice(0, 220);
+    if (/credit balance|billing|insufficient_quota|payment required/i.test(msg)) {
+      return res.status(402).json({ detail: label + ': ' + (cleanDetail || 'API billing/credits are required on your account.') });
+    }
+    if (/API_KEY_INVALID|PERMISSION_DENIED|invalid x-api-key|Incorrect API key|authentication_error|\b401\b|\b403\b/i.test(msg)) {
       return res.status(502).json({ detail: label + ' API key error. Please verify ' + envName + '.' });
     }
-    if (/RESOURCE_EXHAUSTED|rate limit|429/i.test(msg)) {
+    if (/RESOURCE_EXHAUSTED|rate limit|\b429\b/i.test(msg)) {
       return res.status(429).json({ detail: label + ' quota/rate limit reached right now. Please try again shortly.' });
     }
-    res.status(502).json({ detail: 'Could not reach ' + label + ' right now. Please try again.' });
+    res.status(502).json({
+      detail: cleanDetail && cleanDetail !== 'Upstream AI error'
+        ? label + ' error: ' + cleanDetail
+        : 'Could not reach ' + label + ' right now. Please try again.',
+    });
   }
 });
 
