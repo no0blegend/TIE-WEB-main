@@ -182,6 +182,58 @@ function getAiProvidersStatus() {
   };
 }
 
+const AI_PERSONALITY_ORDER = ['funny', 'casual', 'friendly', 'roaster', 'professional', 'chaotic'];
+const AI_PERSONALITY_META = {
+  funny: {
+    id: 'funny', label: 'Funny', short: 'Funny', emoji: '😂',
+    tagline: 'Sharp punchlines, deadpan wit, and snappy 1-2 line comebacks.',
+    vibe: 'Comedy Club Regular',
+    prompt: 'Sharp comedy mode. Prioritize clever punchlines, deadpan observations, and snappy comebacks in 1-2 tight lines while still actually answering what they said.',
+  },
+  casual: {
+    id: 'casual', label: 'Casual', short: 'Casual', emoji: '😎',
+    tagline: 'Relaxed everyday Discord vibe with effortless dry humor.',
+    vibe: 'Chill Channel Member',
+    prompt: 'Relaxed everyday Discord vibe. Short, effortless, dry humor when it fits. Talk like a normal chill member in the channel.',
+  },
+  friendly: {
+    id: 'friendly', label: 'Friendly', short: 'Friendly', emoji: '🤝',
+    tagline: 'Warm, supportive friend energy — still witty, never cheesy.',
+    vibe: 'Good Vibes Friend',
+    prompt: 'Warm, wholesome, genuinely supportive friend energy — still witty and fun, never cheesy or overly formal.',
+  },
+  roaster: {
+    id: 'roaster', label: 'Roaster', short: 'Roaster', emoji: '🔥',
+    tagline: 'Cheeky, playful burns like close friends teasing each other.',
+    vibe: 'Harmless Roast Battle',
+    prompt: 'Playful roast battle mode. Drop cheeky, witty sarcasm and light friendly burns like close Discord friends teasing each other. Keep it completely harmless — never target appearance, health, family, trauma, or protected traits.',
+  },
+  professional: {
+    id: 'professional', label: 'Professional', short: 'Pro', emoji: '💼',
+    tagline: 'Clear, crisp, composed answers with zero robotic filler.',
+    vibe: 'Straight-to-the-Point',
+    prompt: 'Clear, crisp, composed, and accurate. Minimal slang and minimal emojis; get straight to the point without robotic filler.',
+  },
+  chaotic: {
+    id: 'chaotic', label: 'Chaotic / Meme', short: 'Chaotic', emoji: '🤪',
+    tagline: 'Dramatic reactions, absurd one-liners, pure Discord meme energy.',
+    vibe: 'Unhinged-but-Friendly',
+    prompt: 'Unhinged-but-friendly Discord meme energy. Dramatic reactions, absurd one-liners, and chaotic comedic timing while still making sense and staying respectful.',
+  },
+};
+
+function normalizeAiPersonality(val) {
+  const s = typeof val === 'string' ? val.trim().toLowerCase() : '';
+  if (AI_PERSONALITY_ORDER.includes(s)) return s;
+  if (s === 'pro' || s === 'serious' || s === 'formal') return 'professional';
+  if (s === 'chill' || s === 'normal') return 'casual';
+  if (s === 'warm' || s === 'nice' || s === 'kind') return 'friendly';
+  if (s === 'roast' || s === 'savage') return 'roaster';
+  if (s === 'meme' || s === 'chaos' || s === 'unhinged') return 'chaotic';
+  if (s === 'comedy' || s === 'joke' || s === 'humor') return 'funny';
+  return 'funny';
+}
+
 function normalizeAiChatThread(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (typeof raw.id !== 'string' || !raw.id.trim() || typeof raw.ownerKey !== 'string' || !raw.ownerKey.trim()) return null;
@@ -194,6 +246,7 @@ function normalizeAiChatThread(raw) {
           role: m.role,
           text: m.text.slice(0, 12000),
           provider: m.role === 'assistant' ? normalizeAiProvider(m.provider) : undefined,
+          personality: m.role === 'assistant' && m.personality ? normalizeAiPersonality(m.personality) : undefined,
           createdAt: Number(m.createdAt) || Date.now(),
         }))
     : [];
@@ -204,6 +257,7 @@ function normalizeAiChatThread(raw) {
     ip: typeof raw.ip === 'string' ? raw.ip.slice(0, 64) : '',
     title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 64) : 'New Chat',
     lastProvider: normalizeAiProvider(raw.lastProvider),
+    lastPersonality: raw.lastPersonality ? normalizeAiPersonality(raw.lastPersonality) : 'funny',
     messages,
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
@@ -2293,6 +2347,8 @@ app.post('/api/ai/chat', async (req, res) => {
   const requestedThreadId = typeof req.body?.threadId === 'string' ? req.body.threadId.trim() : '';
   const reasoning = Boolean(req.body?.reasoning);
   const provider = normalizeAiProvider(req.body?.provider);
+  const personality = normalizeAiPersonality(req.body?.personality);
+  const persona = AI_PERSONALITY_META[personality];
   if (!messageText) return res.status(400).json({ detail: 'Please enter a message.' });
   if (messageText.length > 4000) return res.status(400).json({ detail: 'Message must be 4000 characters or fewer.' });
 
@@ -2305,9 +2361,10 @@ app.post('/api/ai/chat', async (req, res) => {
     thread = existing;
   }
 
-  const systemPrompt = reasoning
-    ? 'You are TEST AI BOT, the smart, friendly AI assistant built inside the Tie Discord Bot & Web Arena website. Help clearly with coding, Discord server ideas, announcements, chess tips, writing, and everyday questions. Think thoroughly and reply in the same language the user uses (including Hinglish when asked in Hinglish).'
-    : 'You are TEST AI BOT, the smart, friendly AI assistant built inside the Tie Discord Bot & Web Arena website. Keep replies fast, crisp, accurate, and easy to read. Reply in the same language the user uses (including Hinglish when asked in Hinglish).';
+  const baseRole = reasoning
+    ? 'You are TEST AI BOT, the AI companion built inside the Tie Discord Bot & Web Arena website. Think thoroughly while staying in character. Always reply in the same language the user uses (including Hinglish when asked in Hinglish).'
+    : 'You are TEST AI BOT, the AI companion built inside the Tie Discord Bot & Web Arena website. Keep replies fast, crisp, and easy to read while staying firmly in character. Always reply in the same language the user uses (including Hinglish when asked in Hinglish).';
+  const systemPrompt = baseRole + '\n\nActive Personality: ' + persona.label + ' (' + persona.vibe + ').\nPersonality Instructions: ' + persona.prompt + '\nStay consistent with this personality on every reply unless the user switches modes.';
   const priorMessages = thread ? thread.messages.slice(reasoning ? -20 : -12) : [];
   const normalizedPrior = [];
   for (const m of priorMessages) {
@@ -2408,6 +2465,7 @@ app.post('/api/ai/chat', async (req, res) => {
         ip: owner.ip,
         title: cleanTitle || 'New Chat',
         lastProvider: provider,
+        lastPersonality: personality,
         messages: [],
         createdAt: now,
         updatedAt: now,
@@ -2416,9 +2474,10 @@ app.post('/api/ai/chat', async (req, res) => {
     thread.username = owner.username || thread.username;
     thread.ip = owner.ip || thread.ip;
     thread.lastProvider = provider;
+    thread.lastPersonality = personality;
     thread.messages.push(
       { id: crypto.randomBytes(6).toString('hex'), role: 'user', text: messageText, createdAt: now },
-      { id: crypto.randomBytes(6).toString('hex'), role: 'assistant', text: replyText, provider, createdAt: Date.now() }
+      { id: crypto.randomBytes(6).toString('hex'), role: 'assistant', text: replyText, provider, personality, createdAt: Date.now() }
     );
     if (thread.messages.length > 100) thread.messages = thread.messages.slice(-100);
     thread.updatedAt = Date.now();
@@ -2431,7 +2490,7 @@ app.post('/api/ai/chat', async (req, res) => {
     saveAiChatsToDisk();
     persistAiChatToCloud(thread);
     recordVisitor(req, owner.username, '/api/ai/chat');
-    res.json({ thread, reply: replyText, provider, providers: getAiProvidersStatus(), configured: true });
+    res.json({ thread, reply: replyText, provider, personality, providers: getAiProvidersStatus(), configured: true });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Upstream AI error';
     console.error('[AI Chat:' + provider + '] Error:', msg);
