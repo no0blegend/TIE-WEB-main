@@ -2000,8 +2000,8 @@
 
       const PROVIDER_META = {
         gemini: { label: 'Gemini', defaultSub: 'Google · gemini-helium' },
-        claude: { label: 'Claude', defaultSub: 'Anthropic · claude-sonnet-5-6' },
-        grok: { label: 'Grok', defaultSub: 'xAI · grok-4.7' }
+        claude: { label: 'Cloudflare', defaultSub: 'Workers AI · @cf/meta/llama-3.1-8b-instruct' },
+        grok: { label: 'Groq', defaultSub: 'GroqCloud · openai/gpt-oss-120b' }
       };
       const PERSONALITY_ORDER = ['funny', 'casual', 'friendly', 'roaster', 'professional', 'chaotic'];
       const PERSONALITY_META = {
@@ -2020,8 +2020,8 @@
       let provider = 'gemini';
       let providers = {
         gemini: { id: 'gemini', label: 'Gemini', subtitle: 'Google · gemini-helium', configured: false },
-        claude: { id: 'claude', label: 'Claude', subtitle: 'Anthropic · claude-sonnet-5-6', configured: false },
-        grok: { id: 'grok', label: 'Grok', subtitle: 'xAI · grok-4.7', configured: false }
+        claude: { id: 'claude', label: 'Cloudflare', subtitle: 'Workers AI · @cf/meta/llama-3.1-8b-instruct', configured: false },
+        grok: { id: 'grok', label: 'Groq', subtitle: 'GroqCloud · openai/gpt-oss-120b', configured: false }
       };
       let threads = [];
       let activeId = null;
