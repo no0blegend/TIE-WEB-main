@@ -2233,8 +2233,10 @@ app.post('/api/ai/chat', async (req, res) => {
     thread = existing;
   }
 
-  const systemPrompt = 'You are TEST AI BOT, the smart, friendly AI assistant built inside the Tie Discord Bot & Web Arena website. Help clearly with coding, Discord server ideas, announcements, chess tips, writing, and everyday questions. Keep replies crisp, accurate, and easy to read. Reply in the same language the user uses (including Hinglish when asked in Hinglish).';
-  const priorMessages = thread ? thread.messages.slice(-20) : [];
+  const systemPrompt = reasoning
+    ? 'You are TEST AI BOT, the smart, friendly AI assistant built inside the Tie Discord Bot & Web Arena website. Help clearly with coding, Discord server ideas, announcements, chess tips, writing, and everyday questions. Think thoroughly and reply in the same language the user uses (including Hinglish when asked in Hinglish).'
+    : 'You are TEST AI BOT, the smart, friendly AI assistant built inside the Tie Discord Bot & Web Arena website. Keep replies fast, crisp, accurate, and easy to read. Reply in the same language the user uses (including Hinglish when asked in Hinglish).';
+  const priorMessages = thread ? thread.messages.slice(reasoning ? -20 : -12) : [];
   const normalizedPrior = [];
   for (const m of priorMessages) {
     if (normalizedPrior.length === 0 && m.role !== 'user') continue;
@@ -2261,7 +2263,7 @@ app.post('/api/ai/chat', async (req, res) => {
         model: 'gemini-helium',
         input: promptInput,
         system_instruction: systemPrompt,
-        generation_config: { thinking_level: reasoning ? 'high' : 'low' },
+        generation_config: { thinking_level: reasoning ? 'high' : 'minimal' },
         store: false,
       });
       replyText = (interaction.output_text || '').trim();
@@ -2277,7 +2279,7 @@ app.post('/api/ai/chat', async (req, res) => {
         signal: AbortSignal.timeout(45000),
         body: JSON.stringify({
           model: claudeModel,
-          max_tokens: reasoning ? 4096 : 2048,
+          max_tokens: reasoning ? 4096 : 1024,
           system: systemPrompt,
           messages: [...normalizedPrior, { role: 'user', content: messageText }],
         }),
@@ -2289,6 +2291,9 @@ app.post('/api/ai/chat', async (req, res) => {
       const xaiKey = (process.env.XAI_API_KEY || '').trim();
       if (!xaiKey) {
         return res.status(503).json({ detail: 'Grok is not configured yet. Add XAI_API_KEY in Render Environment Variables to switch to Grok.' });
+      }
+      if (xaiKey.startsWith('gsk_')) {
+        return res.status(503).json({ detail: 'That key starts with gsk_ (GroqCloud from console.groq.com). For xAI Grok, create an API key at console.x.ai and set it as XAI_API_KEY.' });
       }
       const grokModel = (process.env.GROK_MODEL || '').trim() || 'grok-4.7';
       const apiRes = await fetch('https://api.x.ai/v1/chat/completions', {
