@@ -197,7 +197,7 @@ function getAiProvidersStatus() {
     gemini: {
       id: 'gemini',
       label: 'Gemini',
-      subtitle: 'Google · gemini-helium',
+      subtitle: 'Google · gemini-3.5-flash-lite',
       configured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
     },
     claude: {
@@ -2421,8 +2421,9 @@ app.post('/api/ai/chat', async (req, res) => {
         normalizedPrior.length === 0
           ? messageText
           : ['Conversation so far:', ...normalizedPrior.map((m) => (m.role === 'user' ? 'User: ' : 'TEST AI BOT: ') + m.content), 'User: ' + messageText, 'Reply concisely and helpfully as TEST AI BOT.'].join('\n\n');
+      const geminiModel = reasoning ? 'gemini-helium' : 'gemini-3.5-flash-lite';
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: geminiModel,
         input: promptInput,
         system_instruction: systemPrompt,
         generation_config: { thinking_level: reasoning ? 'high' : 'minimal' },
@@ -2555,7 +2556,8 @@ app.post('/api/ai/chat', async (req, res) => {
     const label = provider === 'claude' ? secondCfg.label : provider === 'grok' ? thirdCfg.label : 'Gemini';
     const cleanDetail = msg
       .replace(/^(CLOUDFLARE|CLAUDE|GROK|GROQ)_ERROR:\d+:/, '')
-      .replace(/(sk-|gsk_|xai-|AIza)[A-Za-z0-9_-]{8,}/g, '[redacted]')
+      .replace(/(sk-|gsk_|xai-|AIza|cfut_)[A-Za-z0-9_-]{8,}/g, '[redacted]')
+      .replace(/Bearer\s+[^\s"']+/gi, 'Bearer [redacted]')
       .trim()
       .slice(0, 220);
     if (/credit balance|billing|insufficient_quota|payment required/i.test(msg)) {
