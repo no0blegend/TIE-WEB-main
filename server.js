@@ -130,8 +130,40 @@ async function resolveLiveGroqModel(apiKey, forceRefresh) {
   return envModel || 'openai/gpt-oss-120b';
 }
 
+function resolveCloudflareOrClaudeConfig() {
+  const cfAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const cfToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const anthropicKey = (process.env.ANTHROPIC_API_KEY || '').trim();
+  const hasCfEnv = Boolean(cfAccountId || cfToken);
+  const useCloudflare = hasCfEnv || !anthropicKey;
+  if (useCloudflare) {
+    const model = (process.env.CLOUDFLARE_MODEL || '').trim() || '@cf/meta/llama-3.1-8b-instruct';
+    return {
+      isCloudflare: true,
+      accountId: cfAccountId,
+      apiKey: cfToken,
+      model,
+      label: 'Cloudflare',
+      subtitle: 'Workers AI · ' + model,
+      configured: Boolean(cfAccountId && cfToken),
+      envName: !cfAccountId ? 'CLOUDFLARE_ACCOUNT_ID' : 'CLOUDFLARE_API_TOKEN',
+    };
+  }
+  const model = (process.env.CLAUDE_MODEL || '').trim() || 'claude-sonnet-5-6';
+  return {
+    isCloudflare: false,
+    accountId: '',
+    apiKey: anthropicKey,
+    model,
+    label: 'Claude',
+    subtitle: 'Anthropic · ' + model,
+    configured: Boolean(anthropicKey),
+    envName: 'ANTHROPIC_API_KEY',
+  };
+}
+
 function resolveGrokOrGroqConfig() {
-  const groqKeyEnv = (process.env.GROQ_API_KEY || '').trim();
+  const groqKeyEnv = (process.env.GROQ_API_KEY || process.env.GROQ_API_KEY_1 || '').trim();
   const xaiKeyEnv = (process.env.XAI_API_KEY || '').trim();
   const useGroq = Boolean(groqKeyEnv) || xaiKeyEnv.startsWith('gsk_');
   if (useGroq) {
@@ -159,6 +191,7 @@ function resolveGrokOrGroqConfig() {
 }
 
 function getAiProvidersStatus() {
+  const second = resolveCloudflareOrClaudeConfig();
   const third = resolveGrokOrGroqConfig();
   return {
     gemini: {
@@ -169,9 +202,9 @@ function getAiProvidersStatus() {
     },
     claude: {
       id: 'claude',
-      label: 'Claude',
-      subtitle: 'Anthropic · ' + ((process.env.CLAUDE_MODEL || '').trim() || 'claude-sonnet-5-6'),
-      configured: Boolean((process.env.ANTHROPIC_API_KEY || '').trim()),
+      label: second.label,
+      subtitle: second.subtitle,
+      configured: second.configured,
     },
     grok: {
       id: 'grok',
@@ -2397,25 +2430,47 @@ app.post('/api/ai/chat', async (req, res) => {
       });
       replyText = (interaction.output_text || '').trim();
     } else if (provider === 'claude') {
-      const anthropicKey = (process.env.ANTHROPIC_API_KEY || '').trim();
-      if (!anthropicKey) {
-        return res.status(503).json({ detail: 'Claude is not configured yet. Add ANTHROPIC_API_KEY in Render Environment Variables to switch to Claude.' });
+      const second = resolveCloudflareOrClaudeConfig();
+      if (second.isCloudflare) {
+        if (!second.accountId || !second.apiKey) {
+          return res.status(503).json({
+            detail: 'Cloudflare Workers AI is not configured yet. Add both CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in Render Environment Variables.',
+          });
+        }
+        if (!/^[a-zA-Z0-9_-]{8,64}$/.test(second.accountId)) {
+          return res.status(400).json({ detail: 'Invalid CLOUDFLARE_ACCOUNT_ID format.' });
+        }
+        const cfUrl = 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(second.accountId) + '/ai/run/' + second.model;
+        const apiRes = await fetch(cfUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + second.apiKey },
+          signal: AbortSignal.timeout(45000),
+          body: JSON.stringify({
+            messages: [{ role: 'system', content: systemPrompt }, ...normalizedPrior, { role: 'user', content: messageText }],
+            max_tokens: reasoning ? 2048 : 700,
+          }),
+        });
+        const data = await apiRes.json().catch(() => ({}));
+        if (!apiRes.ok || data.success === false) {
+          throw new Error('CLOUDFLARE_ERROR:' + apiRes.status + ':' + (data?.errors?.[0]?.message || 'HTTP ' + apiRes.status));
+        }
+        replyText = String(data?.result?.response || data?.result?.output || data?.result?.choices?.[0]?.message?.content || '').trim();
+      } else {
+        const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': second.apiKey, 'anthropic-version': '2023-06-01' },
+          signal: AbortSignal.timeout(45000),
+          body: JSON.stringify({
+            model: second.model,
+            max_tokens: reasoning ? 4096 : 1024,
+            system: systemPrompt,
+            messages: [...normalizedPrior, { role: 'user', content: messageText }],
+          }),
+        });
+        const data = await apiRes.json().catch(() => ({}));
+        if (!apiRes.ok) throw new Error('CLAUDE_ERROR:' + apiRes.status + ':' + (data?.error?.message || 'HTTP ' + apiRes.status));
+        replyText = Array.isArray(data.content) ? data.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim() : '';
       }
-      const claudeModel = (process.env.CLAUDE_MODEL || '').trim() || 'claude-sonnet-5-6';
-      const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01' },
-        signal: AbortSignal.timeout(45000),
-        body: JSON.stringify({
-          model: claudeModel,
-          max_tokens: reasoning ? 4096 : 1024,
-          system: systemPrompt,
-          messages: [...normalizedPrior, { role: 'user', content: messageText }],
-        }),
-      });
-      const data = await apiRes.json().catch(() => ({}));
-      if (!apiRes.ok) throw new Error('CLAUDE_ERROR:' + apiRes.status + ':' + (data?.error?.message || 'HTTP ' + apiRes.status));
-      replyText = Array.isArray(data.content) ? data.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim() : '';
     } else {
       const third = resolveGrokOrGroqConfig();
       if (!third.apiKey) {
@@ -2494,11 +2549,12 @@ app.post('/api/ai/chat', async (req, res) => {
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Upstream AI error';
     console.error('[AI Chat:' + provider + '] Error:', msg);
+    const secondCfg = resolveCloudflareOrClaudeConfig();
     const thirdCfg = resolveGrokOrGroqConfig();
-    const envName = provider === 'claude' ? 'ANTHROPIC_API_KEY' : provider === 'grok' ? thirdCfg.envName : 'GEMINI_API_KEY';
-    const label = provider === 'claude' ? 'Claude' : provider === 'grok' ? thirdCfg.label : 'Gemini';
+    const envName = provider === 'claude' ? secondCfg.envName : provider === 'grok' ? thirdCfg.envName : 'GEMINI_API_KEY';
+    const label = provider === 'claude' ? secondCfg.label : provider === 'grok' ? thirdCfg.label : 'Gemini';
     const cleanDetail = msg
-      .replace(/^(CLAUDE|GROK|GROQ)_ERROR:\d+:/, '')
+      .replace(/^(CLOUDFLARE|CLAUDE|GROK|GROQ)_ERROR:\d+:/, '')
       .replace(/(sk-|gsk_|xai-|AIza)[A-Za-z0-9_-]{8,}/g, '[redacted]')
       .trim()
       .slice(0, 220);
