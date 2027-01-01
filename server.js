@@ -87,12 +87,55 @@ function normalizeAiProvider(val) {
   return val === 'claude' || val === 'grok' ? val : 'gemini';
 }
 
+let cachedGroqModel = '';
+let cachedGroqModelAt = 0;
+
+function pickBestGroqChatModel(ids) {
+  const chatIds = ids.filter((id) => id && !/whisper|tts|orpheus|guard|safeguard|embed|playai|distil|compound/i.test(id));
+  if (!chatIds.length) return '';
+  const preferred = [
+    'openai/gpt-oss-120b',
+    'openai/gpt-oss-20b',
+    'qwen/qwen3-32b',
+    'meta-llama/llama-4-maverick-17b-128e-instruct',
+    'meta-llama/llama-4-scout-17b-16e-instruct',
+  ];
+  for (const p of preferred) {
+    if (chatIds.includes(p)) return p;
+  }
+  return chatIds.find((id) => /gpt-oss/i.test(id)) || chatIds.find((id) => /qwen/i.test(id)) || chatIds.find((id) => /llama/i.test(id)) || chatIds[0];
+}
+
+async function resolveLiveGroqModel(apiKey, forceRefresh) {
+  const envModel = (process.env.GROQ_MODEL || '').trim();
+  if (envModel && !forceRefresh) return envModel;
+  const now = Date.now();
+  if (!forceRefresh && cachedGroqModel && now - cachedGroqModelAt < 10 * 60 * 1000) return cachedGroqModel;
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: { Authorization: 'Bearer ' + apiKey },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (r.ok) {
+      const json = await r.json().catch(() => ({}));
+      const ids = Array.isArray(json.data) ? json.data.filter((m) => m && typeof m.id === 'string' && m.active !== false).map((m) => m.id) : [];
+      const best = pickBestGroqChatModel(ids);
+      if (best) {
+        cachedGroqModel = best;
+        cachedGroqModelAt = now;
+        return best;
+      }
+    }
+  } catch {}
+  return envModel || 'openai/gpt-oss-120b';
+}
+
 function resolveGrokOrGroqConfig() {
   const groqKeyEnv = (process.env.GROQ_API_KEY || '').trim();
   const xaiKeyEnv = (process.env.XAI_API_KEY || '').trim();
   const useGroq = Boolean(groqKeyEnv) || xaiKeyEnv.startsWith('gsk_');
   if (useGroq) {
-    const model = (process.env.GROQ_MODEL || '').trim() || 'llama-3.3-70b-versatile';
+    const model = (process.env.GROQ_MODEL || '').trim() || cachedGroqModel || 'openai/gpt-oss-120b';
     return {
       isGroq: true,
       apiKey: groqKeyEnv || xaiKeyEnv,
@@ -2321,19 +2364,34 @@ app.post('/api/ai/chat', async (req, res) => {
       if (!third.apiKey) {
         return res.status(503).json({ detail: 'Grok/Groq is not configured yet. Add GROQ_API_KEY (from console.groq.com) or XAI_API_KEY (from console.x.ai) in Render Environment Variables.' });
       }
-      const apiRes = await fetch(third.endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + third.apiKey },
-        signal: AbortSignal.timeout(45000),
-        body: JSON.stringify({
-          model: third.model,
-          max_tokens: reasoning ? 4096 : 1024,
-          messages: [{ role: 'system', content: systemPrompt }, ...normalizedPrior, { role: 'user', content: messageText }],
-        }),
-      });
-      const data = await apiRes.json().catch(() => ({}));
-      if (!apiRes.ok) throw new Error((third.isGroq ? 'GROQ' : 'GROK') + '_ERROR:' + apiRes.status + ':' + (typeof data?.error === 'string' ? data.error : (data?.error?.message || 'HTTP ' + apiRes.status)));
-      replyText = String(data?.choices?.[0]?.message?.content || '').trim();
+      const runOpenAiCompat = async (modelId) => {
+        const r = await fetch(third.endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + third.apiKey },
+          signal: AbortSignal.timeout(45000),
+          body: JSON.stringify({
+            model: modelId,
+            max_tokens: reasoning ? 4096 : 1024,
+            messages: [{ role: 'system', content: systemPrompt }, ...normalizedPrior, { role: 'user', content: messageText }],
+          }),
+        });
+        const json = await r.json().catch(() => ({}));
+        return { ok: r.ok, status: r.status, json };
+      };
+      let activeModel = third.isGroq ? await resolveLiveGroqModel(third.apiKey, false) : third.model;
+      let attempt = await runOpenAiCompat(activeModel);
+      if (!attempt.ok && third.isGroq) {
+        const firstErr = typeof attempt.json?.error === 'string' ? attempt.json.error : (attempt.json?.error?.message || '');
+        if (/does not exist|model_not_found|decommission|not found|access to it/i.test(firstErr)) {
+          const refreshedModel = await resolveLiveGroqModel(third.apiKey, true);
+          if (refreshedModel && refreshedModel !== activeModel) {
+            activeModel = refreshedModel;
+            attempt = await runOpenAiCompat(activeModel);
+          }
+        }
+      }
+      if (!attempt.ok) throw new Error((third.isGroq ? 'GROQ' : 'GROK') + '_ERROR:' + attempt.status + ':' + (typeof attempt.json?.error === 'string' ? attempt.json.error : (attempt.json?.error?.message || 'HTTP ' + attempt.status)));
+      replyText = String(attempt.json?.choices?.[0]?.message?.content || '').trim();
     }
 
     if (!replyText) {
