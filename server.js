@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GoogleGenAI } from '@google/genai';
 import { Chess } from 'chess.js';
 import express from 'express';
 
@@ -27,12 +28,134 @@ const ASK_QUESTIONS_FILE = path.resolve(__dirname, 'ask-questions.json');
 const IP_NAMES = new Map();
 const VISITORS = new Map();
 const OWNER_SESSIONS = new Map();
+const USER_ACCOUNTS_FILE = path.resolve(__dirname, 'user-accounts.json');
+const USER_ACCOUNTS = new Map();
+const USER_SESSIONS = new Map();
+const AUTH_ATTEMPTS_BY_IP = new Map();
 const LEADERBOARD = new Map();
 const REPORTED_MATCH_IDS = new Set();
 let BOT_SERVERS_STATE = { serverCount: 0, totalMembers: 0, updatedAt: 0, servers: [] };
 let ASK_QUESTIONS = [];
 const QUESTION_LAST_SENT_BY_IP = new Map();
 let claimedOwnerAuth = null;
+
+try {
+  if (fs.existsSync(USER_ACCOUNTS_FILE)) {
+    const raw = JSON.parse(fs.readFileSync(USER_ACCOUNTS_FILE, 'utf8'));
+    for (const [key, acc] of Object.entries(raw || {})) {
+      if (acc && typeof acc.username === 'string' && typeof acc.passwordSalt === 'string' && typeof acc.passwordHash === 'string') {
+        const lower = key.toLowerCase();
+        USER_ACCOUNTS.set(lower, {
+          username: acc.username.slice(0, 24),
+          usernameLower: lower,
+          passwordSalt: acc.passwordSalt,
+          passwordHash: acc.passwordHash,
+          createdAt: Number(acc.createdAt) || Date.now(),
+          lastLoginAt: Number(acc.lastLoginAt) || Date.now(),
+        });
+      }
+    }
+  }
+} catch {}
+
+function saveUserAccountsToDisk() {
+  try {
+    fs.writeFileSync(USER_ACCOUNTS_FILE, JSON.stringify(Object.fromEntries(USER_ACCOUNTS.entries()), null, 2), 'utf8');
+  } catch {}
+}
+
+const AI_CHATS_FILE = path.resolve(__dirname, 'ai-chats.json');
+const AI_CHATS = new Map();
+const AI_RATE_BY_OWNER = new Map();
+let cachedGeminiClient = null;
+let cachedGeminiKey = '';
+
+function getGeminiClient() {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  if (!cachedGeminiClient || cachedGeminiKey !== apiKey) {
+    cachedGeminiKey = apiKey;
+    cachedGeminiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedGeminiClient;
+}
+
+function normalizeAiProvider(val) {
+  return val === 'claude' || val === 'grok' ? val : 'gemini';
+}
+
+function getAiProvidersStatus() {
+  return {
+    gemini: {
+      id: 'gemini',
+      label: 'Gemini',
+      subtitle: 'Google · gemini-helium',
+      configured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+    },
+    claude: {
+      id: 'claude',
+      label: 'Claude',
+      subtitle: 'Anthropic · ' + ((process.env.CLAUDE_MODEL || '').trim() || 'claude-sonnet-5-6'),
+      configured: Boolean((process.env.ANTHROPIC_API_KEY || '').trim()),
+    },
+    grok: {
+      id: 'grok',
+      label: 'Grok',
+      subtitle: 'xAI · ' + ((process.env.GROK_MODEL || '').trim() || 'grok-4.7'),
+      configured: Boolean((process.env.XAI_API_KEY || '').trim()),
+    },
+  };
+}
+
+function normalizeAiChatThread(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.id !== 'string' || !raw.id.trim() || typeof raw.ownerKey !== 'string' || !raw.ownerKey.trim()) return null;
+  const messages = Array.isArray(raw.messages)
+    ? raw.messages
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
+        .slice(-100)
+        .map((m) => ({
+          id: typeof m.id === 'string' && m.id ? m.id.slice(0, 32) : crypto.randomBytes(6).toString('hex'),
+          role: m.role,
+          text: m.text.slice(0, 12000),
+          provider: m.role === 'assistant' ? normalizeAiProvider(m.provider) : undefined,
+          createdAt: Number(m.createdAt) || Date.now(),
+        }))
+    : [];
+  return {
+    id: raw.id.slice(0, 48),
+    ownerKey: raw.ownerKey.slice(0, 96),
+    username: typeof raw.username === 'string' && raw.username.trim() ? raw.username.trim().slice(0, 24) : null,
+    ip: typeof raw.ip === 'string' ? raw.ip.slice(0, 64) : '',
+    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 64) : 'New Chat',
+    lastProvider: normalizeAiProvider(raw.lastProvider),
+    messages,
+    createdAt: Number(raw.createdAt) || Date.now(),
+    updatedAt: Number(raw.updatedAt) || Date.now(),
+  };
+}
+
+try {
+  if (fs.existsSync(AI_CHATS_FILE)) {
+    const raw = JSON.parse(fs.readFileSync(AI_CHATS_FILE, 'utf8'));
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        const normalized = normalizeAiChatThread(item);
+        if (normalized) AI_CHATS.set(normalized.id, normalized);
+      }
+    }
+  }
+} catch {}
+
+function saveAiChatsToDisk() {
+  try {
+    const arr = Array.from(AI_CHATS.values()).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200);
+    fs.writeFileSync(AI_CHATS_FILE, JSON.stringify(arr, null, 2), 'utf8');
+  } catch {}
+}
 
 try {
   if (fs.existsSync(OWNER_AUTH_FILE)) {
@@ -271,6 +394,30 @@ async function initPersistentStorage() {
           delivered_at BIGINT,
           delivered_to TEXT NOT NULL DEFAULT '[]'
         );
+        CREATE TABLE IF NOT EXISTS tie_accounts (
+          username_lower TEXT PRIMARY KEY,
+          username TEXT NOT NULL,
+          password_salt TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          created_at BIGINT NOT NULL,
+          last_login_at BIGINT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tie_user_sessions (
+          token_hash TEXT PRIMARY KEY,
+          username_lower TEXT NOT NULL,
+          expires_at BIGINT NOT NULL,
+          created_at BIGINT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tie_ai_chats (
+          id TEXT PRIMARY KEY,
+          owner_key TEXT NOT NULL,
+          username TEXT,
+          ip TEXT NOT NULL DEFAULT '',
+          title TEXT NOT NULL,
+          messages TEXT NOT NULL DEFAULT '[]',
+          created_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL
+        );
       `);
       const profRes = await pgPool.query('SELECT ip, name FROM tie_profiles');
       for (const row of profRes.rows) {
@@ -328,8 +475,49 @@ async function initPersistentStorage() {
           };
         });
       }
+      const accRes = await pgPool.query('SELECT username_lower, username, password_salt, password_hash, created_at, last_login_at FROM tie_accounts');
+      for (const row of accRes.rows) {
+        if (!row.username_lower || !row.username || !row.password_salt || !row.password_hash) continue;
+        USER_ACCOUNTS.set(row.username_lower, {
+          username: String(row.username).slice(0, 24),
+          usernameLower: String(row.username_lower),
+          passwordSalt: String(row.password_salt),
+          passwordHash: String(row.password_hash),
+          createdAt: Number(row.created_at) || Date.now(),
+          lastLoginAt: Number(row.last_login_at) || Date.now(),
+        });
+      }
+      const sessRes = await pgPool.query('SELECT token_hash, username_lower, expires_at, created_at FROM tie_user_sessions WHERE expires_at > $1', [Date.now()]);
+      for (const row of sessRes.rows) {
+        if (!row.token_hash || !row.username_lower) continue;
+        USER_SESSIONS.set(row.token_hash, {
+          tokenHash: String(row.token_hash),
+          usernameLower: String(row.username_lower),
+          expiresAt: Number(row.expires_at),
+          createdAt: Number(row.created_at) || Date.now(),
+        });
+      }
+      const aiRes = await pgPool.query('SELECT id, owner_key, username, ip, title, messages, created_at, updated_at FROM tie_ai_chats ORDER BY updated_at DESC LIMIT 200');
+      for (const row of aiRes.rows) {
+        let parsedMessages = [];
+        try {
+          const parsed = JSON.parse(row.messages || '[]');
+          if (Array.isArray(parsed)) parsedMessages = parsed;
+        } catch {}
+        const normalized = normalizeAiChatThread({
+          id: row.id,
+          ownerKey: row.owner_key,
+          username: row.username,
+          ip: row.ip,
+          title: row.title,
+          messages: parsedMessages,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        });
+        if (normalized) AI_CHATS.set(normalized.id, normalized);
+      }
       storageMode = 'postgres';
-      console.log('[Storage] Connected PostgreSQL (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers, ' + ASK_QUESTIONS.length + ' questions loaded)');
+      console.log('[Storage] Connected PostgreSQL (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers, ' + ASK_QUESTIONS.length + ' questions, ' + USER_ACCOUNTS.size + ' accounts, ' + AI_CHATS.size + ' AI chats loaded)');
       return;
     } catch (err) {
       console.error('[Storage] PostgreSQL connection failed, falling back:', err);
@@ -378,8 +566,48 @@ async function initPersistentStorage() {
           if (Array.isArray(parsed)) ASK_QUESTIONS = parsed.slice(-200);
         } catch {}
       }
+      const accData = await upstashCmd(['HGETALL', 'tie:accounts']);
+      if (Array.isArray(accData?.result)) {
+        for (let i = 0; i < accData.result.length; i += 2) {
+          const key = String(accData.result[i] || '').toLowerCase();
+          const raw = String(accData.result[i + 1] || '');
+          if (!key || !raw) continue;
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.username && parsed.passwordSalt && parsed.passwordHash) {
+              USER_ACCOUNTS.set(key, { ...parsed, usernameLower: key });
+            }
+          } catch {}
+        }
+      }
+      const sessData = await upstashCmd(['HGETALL', 'tie:sessions']);
+      if (Array.isArray(sessData?.result)) {
+        const nowTs = Date.now();
+        for (let i = 0; i < sessData.result.length; i += 2) {
+          const tHash = String(sessData.result[i] || '');
+          const raw = String(sessData.result[i + 1] || '');
+          if (!tHash || !raw) continue;
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.expiresAt > nowTs && parsed.usernameLower) {
+              USER_SESSIONS.set(tHash, { ...parsed, tokenHash: tHash });
+            }
+          } catch {}
+        }
+      }
+      const aiData = await upstashCmd(['HGETALL', 'tie:ai_chats']);
+      if (Array.isArray(aiData?.result)) {
+        for (let i = 0; i < aiData.result.length; i += 2) {
+          const raw = String(aiData.result[i + 1] || '');
+          if (!raw) continue;
+          try {
+            const normalized = normalizeAiChatThread(JSON.parse(raw));
+            if (normalized) AI_CHATS.set(normalized.id, normalized);
+          } catch {}
+        }
+      }
       storageMode = 'upstash';
-      console.log('[Storage] Connected Upstash Redis (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers, ' + ASK_QUESTIONS.length + ' questions loaded)');
+      console.log('[Storage] Connected Upstash Redis (' + IP_NAMES.size + ' profiles, ' + VISITORS.size + ' visitors, ' + LEADERBOARD.size + ' leaderboard, ' + BOT_SERVERS_STATE.serverCount + ' bot servers, ' + ASK_QUESTIONS.length + ' questions, ' + USER_ACCOUNTS.size + ' accounts, ' + AI_CHATS.size + ' AI chats loaded)');
       return;
     } catch (err) {
       console.error('[Storage] Upstash connection failed, falling back:', err);
@@ -473,6 +701,86 @@ function persistQuestionToCloud(entry) {
   } else if (storageMode === 'upstash') {
     upstashCmd(['SET', 'tie:questions', JSON.stringify(ASK_QUESTIONS.slice(-200))]).catch(() => {});
   }
+}
+
+function persistUserAccountToCloud(account) {
+  if (pgPool) {
+    pgPool
+      .query(
+        'INSERT INTO tie_accounts (username_lower, username, password_salt, password_hash, created_at, last_login_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (username_lower) DO UPDATE SET username = EXCLUDED.username, password_salt = EXCLUDED.password_salt, password_hash = EXCLUDED.password_hash, last_login_at = EXCLUDED.last_login_at',
+        [account.usernameLower, account.username, account.passwordSalt, account.passwordHash, account.createdAt, account.lastLoginAt]
+      )
+      .catch((err) => console.error('[Storage] Failed to save user account:', err));
+  } else if (storageMode === 'upstash') {
+    upstashCmd(['HSET', 'tie:accounts', account.usernameLower, JSON.stringify(account)]).catch(() => {});
+  }
+}
+
+function persistUserSessionToCloud(session) {
+  if (pgPool) {
+    pgPool
+      .query(
+        'INSERT INTO tie_user_sessions (token_hash, username_lower, expires_at, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET expires_at = EXCLUDED.expires_at',
+        [session.tokenHash, session.usernameLower, session.expiresAt, session.createdAt]
+      )
+      .catch((err) => console.error('[Storage] Failed to save user session:', err));
+  } else if (storageMode === 'upstash') {
+    upstashCmd(['HSET', 'tie:sessions', session.tokenHash, JSON.stringify(session)]).catch(() => {});
+  }
+}
+
+function deleteUserSessionFromCloud(tokenHash) {
+  if (pgPool) {
+    pgPool
+      .query('DELETE FROM tie_user_sessions WHERE token_hash = $1', [tokenHash])
+      .catch((err) => console.error('[Storage] Failed to delete user session:', err));
+  } else if (storageMode === 'upstash') {
+    upstashCmd(['HDEL', 'tie:sessions', tokenHash]).catch(() => {});
+  }
+}
+
+function persistAiChatToCloud(thread) {
+  if (pgPool) {
+    pgPool
+      .query(
+        'INSERT INTO tie_ai_chats (id, owner_key, username, ip, title, messages, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO UPDATE SET owner_key = EXCLUDED.owner_key, username = COALESCE(EXCLUDED.username, tie_ai_chats.username), ip = EXCLUDED.ip, title = EXCLUDED.title, messages = EXCLUDED.messages, updated_at = EXCLUDED.updated_at',
+        [thread.id, thread.ownerKey, thread.username, thread.ip, thread.title, JSON.stringify(thread.messages.slice(-100)), thread.createdAt, thread.updatedAt]
+      )
+      .catch((err) => console.error('[Storage] Failed to save AI chat:', err));
+  } else if (storageMode === 'upstash') {
+    upstashCmd(['HSET', 'tie:ai_chats', thread.id, JSON.stringify(thread)]).catch(() => {});
+  }
+}
+
+function deleteAiChatFromCloud(threadId) {
+  if (pgPool) {
+    pgPool
+      .query('DELETE FROM tie_ai_chats WHERE id = $1', [threadId])
+      .catch((err) => console.error('[Storage] Failed to delete AI chat:', err));
+  } else if (storageMode === 'upstash') {
+    upstashCmd(['HDEL', 'tie:ai_chats', threadId]).catch(() => {});
+  }
+}
+
+function getAiChatOwner(req) {
+  const ip = getClientIp(req);
+  const auth = getAuthenticatedUser(req);
+  if (auth) {
+    return { ownerKey: 'user:' + auth.account.usernameLower, ownerType: 'account', username: auth.account.username, ip, viaCookie: auth.viaCookie };
+  }
+  return { ownerKey: 'ip:' + ip, ownerType: 'ip', username: null, ip, viaCookie: false };
+}
+
+function checkAiRateLimit(ownerKey) {
+  const now = Date.now();
+  const cur = AI_RATE_BY_OWNER.get(ownerKey);
+  if (!cur || now > cur.resetAt) {
+    AI_RATE_BY_OWNER.set(ownerKey, { count: 1, resetAt: now + 5 * 60 * 1000 });
+    return true;
+  }
+  if (cur.count >= 30) return false;
+  cur.count += 1;
+  return true;
 }
 
 function hasValidBotSyncKey(req) {
@@ -657,6 +965,126 @@ function isValidOwnerBearer(req) {
     return false;
   }
   return true;
+}
+
+const USER_SESSION_COOKIE = 'tie_session';
+const SHORT_SESSION_MS = 24 * 60 * 60 * 1000;
+const REMEMBER_SESSION_MS = 365 * 24 * 60 * 60 * 1000;
+const AUTH_USERNAME_REGEX = /^[A-Za-z0-9_.-]{3,24}$/;
+
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function parseCookies(req) {
+  const header = typeof req.headers.cookie === 'string' ? req.headers.cookie : '';
+  const out = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try { out[key] = decodeURIComponent(val); } catch { out[key] = val; }
+    }
+  }
+  return out;
+}
+
+function extractUserToken(req) {
+  const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+  if (auth.startsWith('Bearer ')) {
+    const bearer = auth.slice(7).trim();
+    if (bearer) return { token: bearer, viaCookie: false };
+  }
+  const cookieVal = parseCookies(req)[USER_SESSION_COOKIE];
+  if (cookieVal) return { token: cookieVal, viaCookie: true };
+  return { token: null, viaCookie: false };
+}
+
+function setUserSessionCookie(res, token, maxAgeMs) {
+  const maxAgeSec = Math.max(60, Math.floor(maxAgeMs / 1000));
+  res.append(
+    'Set-Cookie',
+    USER_SESSION_COOKIE + '=' + encodeURIComponent(token) + '; Path=/; Max-Age=' + maxAgeSec + '; HttpOnly; Secure; SameSite=None; Partitioned'
+  );
+}
+
+function clearUserSessionCookie(res) {
+  res.append(
+    'Set-Cookie',
+    USER_SESSION_COOKIE + '=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned'
+  );
+}
+
+function checkAuthRateLimit(ip) {
+  const now = Date.now();
+  const windowMs = 5 * 60 * 1000;
+  const maxAttempts = 25;
+  const current = AUTH_ATTEMPTS_BY_IP.get(ip);
+  if (!current || now > current.resetAt) {
+    AUTH_ATTEMPTS_BY_IP.set(ip, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (current.count >= maxAttempts) return false;
+  current.count += 1;
+  return true;
+}
+
+function hasValidCsrfGuard(req) {
+  if (req.headers['x-requested-with'] === 'TieAuth') return true;
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+function createUserSession(usernameLower, rememberMe) {
+  const ttlMs = rememberMe ? REMEMBER_SESSION_MS : SHORT_SESSION_MS;
+  const now = Date.now();
+  const token = crypto.randomBytes(32).toString('hex');
+  const record = {
+    tokenHash: sha256Hex(token),
+    usernameLower,
+    expiresAt: now + ttlMs,
+    createdAt: now,
+  };
+  USER_SESSIONS.set(record.tokenHash, record);
+  persistUserSessionToCloud(record);
+  return { token, record, ttlMs };
+}
+
+function getAuthenticatedUser(req) {
+  const { token, viaCookie } = extractUserToken(req);
+  if (!token) return null;
+  const tokenHash = sha256Hex(token);
+  const session = USER_SESSIONS.get(tokenHash);
+  if (!session) return null;
+  if (Date.now() > session.expiresAt) {
+    USER_SESSIONS.delete(tokenHash);
+    deleteUserSessionFromCloud(tokenHash);
+    return null;
+  }
+  const account = USER_ACCOUNTS.get(session.usernameLower);
+  if (!account) {
+    USER_SESSIONS.delete(tokenHash);
+    deleteUserSessionFromCloud(tokenHash);
+    return null;
+  }
+  return { account, session, viaCookie };
+}
+
+function toPublicUser(account) {
+  return {
+    username: account.username,
+    createdAt: account.createdAt,
+    lastLoginAt: account.lastLoginAt,
+  };
 }
 
 const OWNER_VISITORS_HTML = [
@@ -1135,14 +1563,21 @@ function prunePublicChatIfIdle() {
   }
 }
 
-const ROOM_DISCONNECT_GRACE_MS = 25 * 1000;
-const DISCORD_UNOPENED_IDLE_MS = 15 * 60 * 1000;
+const AI_DISCONNECT_GRACE_MS = 4 * 1000;
+const AI_INITIAL_CONNECT_GRACE_MS = 10 * 1000;
+const PVP_REJOIN_GRACE_MS = 5 * 60 * 1000;
+const PVP_NO_MOVE_IDLE_MS = 10 * 60 * 1000;
+const DISCORD_UNOPENED_IDLE_MS = 10 * 60 * 1000;
+
+function scheduleCleanupSoon(delayMs) {
+  setTimeout(cleanupOldRooms, delayMs).unref();
+}
 
 function isSeatGone(seat, now, graceMs) {
   if (!seat.joined) return true;
   if (seat.left) return true;
   if (seat.connections > 0) return false;
-  return now - seat.lastActiveAt > graceMs;
+  return now - seat.lastActiveAt >= graceMs;
 }
 
 function isRoomAbandoned(room, now) {
@@ -1150,16 +1585,19 @@ function isRoomAbandoned(room, now) {
   if (room.mode === 'ai') {
     if (room.white.left) return true;
     if (room.source === 'discord' && !room.anyConnected) {
-      return now - room.updatedAt > DISCORD_UNOPENED_IDLE_MS;
+      return now - (room.createdAt || room.updatedAt) >= DISCORD_UNOPENED_IDLE_MS;
     }
-    return isSeatGone(room.white, now, ROOM_DISCONNECT_GRACE_MS);
+    const aiGrace = room.white.everConnected ? AI_DISCONNECT_GRACE_MS : AI_INITIAL_CONNECT_GRACE_MS;
+    return isSeatGone(room.white, now, aiGrace);
   }
+  const lastMoveRef = room.lastMoveAt || room.createdAt || room.updatedAt;
+  if (now - lastMoveRef >= PVP_NO_MOVE_IDLE_MS) return true;
   if (room.source === 'discord' && !room.anyConnected) {
     if (room.white.left && room.black.left) return true;
-    return now - room.updatedAt > DISCORD_UNOPENED_IDLE_MS;
+    return now - lastMoveRef >= DISCORD_UNOPENED_IDLE_MS;
   }
-  const whiteGone = isSeatGone(room.white, now, ROOM_DISCONNECT_GRACE_MS);
-  const blackGone = isSeatGone(room.black, now, ROOM_DISCONNECT_GRACE_MS);
+  const whiteGone = isSeatGone(room.white, now, PVP_REJOIN_GRACE_MS);
+  const blackGone = isSeatGone(room.black, now, PVP_REJOIN_GRACE_MS);
   return whiteGone && blackGone;
 }
 
@@ -1191,7 +1629,7 @@ function cleanupOldRooms() {
   }
 }
 
-setInterval(cleanupOldRooms, 10 * 1000).unref();
+setInterval(cleanupOldRooms, 5 * 1000).unref();
 setInterval(prunePublicChatIfIdle, 60 * 1000).unref();
 
 app.use((req, _res, next) => {
@@ -1613,6 +2051,312 @@ app.post('/api/profile', (req, res) => {
   res.json({ name: rawName, knownPlayers });
 });
 
+app.get('/api/auth/me', (req, res) => {
+  const auth = getAuthenticatedUser(req);
+  if (!auth) {
+    return res.json({ authenticated: false, user: null });
+  }
+  res.json({
+    authenticated: true,
+    user: toPublicUser(auth.account),
+    expiresAt: auth.session.expiresAt,
+  });
+});
+
+app.post('/api/auth/signup', (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ detail: 'Too many attempts. Please wait a few minutes and try again.' });
+  }
+  const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const rememberMe = Boolean(req.body?.rememberMe !== false);
+
+  if (!AUTH_USERNAME_REGEX.test(rawUsername)) {
+    return res.status(400).json({ detail: 'Username must be 3–24 characters using letters, numbers, _, ., or -.' });
+  }
+  if (password.length < 6 || password.length > 128) {
+    return res.status(400).json({ detail: 'Password must be between 6 and 128 characters.' });
+  }
+  const usernameLower = rawUsername.toLowerCase();
+  if (USER_ACCOUNTS.has(usernameLower)) {
+    return res.status(409).json({ detail: 'That username is already taken. Try logging in instead.' });
+  }
+
+  const now = Date.now();
+  const { salt, hash } = hashOwnerPassword(password);
+  const account = {
+    username: rawUsername,
+    usernameLower,
+    passwordSalt: salt,
+    passwordHash: hash,
+    createdAt: now,
+    lastLoginAt: now,
+  };
+  USER_ACCOUNTS.set(usernameLower, account);
+  saveUserAccountsToDisk();
+  persistUserAccountToCloud(account);
+
+  IP_NAMES.set(ip, rawUsername);
+  saveProfilesToDisk();
+  persistProfileToCloud(ip, rawUsername);
+  recordVisitor(req, rawUsername, '/api/auth/signup');
+
+  const { token, record, ttlMs } = createUserSession(usernameLower, rememberMe);
+  setUserSessionCookie(res, token, ttlMs);
+  res.status(201).json({
+    user: toPublicUser(account),
+    token,
+    expiresAt: record.expiresAt,
+    storageMode,
+  });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkAuthRateLimit(ip)) {
+    return res.status(429).json({ detail: 'Too many attempts. Please wait a few minutes and try again.' });
+  }
+  const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const rememberMe = Boolean(req.body?.rememberMe !== false);
+
+  if (!rawUsername || !password) {
+    return res.status(400).json({ detail: 'Please enter both your username and password.' });
+  }
+  const account = USER_ACCOUNTS.get(rawUsername.toLowerCase());
+  if (!account) {
+    return res.status(401).json({ detail: 'Invalid username or password.' });
+  }
+  const candidate = hashOwnerPassword(password, account.passwordSalt);
+  if (!safeEqualText(candidate.hash, account.passwordHash)) {
+    return res.status(401).json({ detail: 'Invalid username or password.' });
+  }
+
+  account.lastLoginAt = Date.now();
+  saveUserAccountsToDisk();
+  persistUserAccountToCloud(account);
+
+  IP_NAMES.set(ip, account.username);
+  saveProfilesToDisk();
+  persistProfileToCloud(ip, account.username);
+  recordVisitor(req, account.username, '/api/auth/login');
+
+  const { token, record, ttlMs } = createUserSession(account.usernameLower, rememberMe);
+  setUserSessionCookie(res, token, ttlMs);
+  res.json({
+    user: toPublicUser(account),
+    token,
+    expiresAt: record.expiresAt,
+    storageMode,
+  });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  const { token, viaCookie } = extractUserToken(req);
+  if (viaCookie && !hasValidCsrfGuard(req)) {
+    return res.status(403).json({ detail: 'Invalid request origin.' });
+  }
+  if (token) {
+    const tokenHash = sha256Hex(token);
+    USER_SESSIONS.delete(tokenHash);
+    deleteUserSessionFromCloud(tokenHash);
+  }
+  clearUserSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.get('/api/ai/threads', (req, res) => {
+  const owner = getAiChatOwner(req);
+  const threads = Array.from(AI_CHATS.values())
+    .filter((t) => t.ownerKey === owner.ownerKey)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 30);
+  const providers = getAiProvidersStatus();
+  res.json({
+    threads,
+    ownerType: owner.ownerType,
+    ownerLabel: owner.username || 'Guest IP',
+    configured: providers.gemini.configured || providers.claude.configured || providers.grok.configured,
+    providers,
+    storageMode,
+  });
+});
+
+app.get('/api/ai/threads/:id', (req, res) => {
+  const owner = getAiChatOwner(req);
+  const id = String(req.params.id || '').trim();
+  const thread = AI_CHATS.get(id);
+  if (!thread || thread.ownerKey !== owner.ownerKey) {
+    return res.status(404).json({ detail: 'Chat not found.' });
+  }
+  res.json({ thread });
+});
+
+app.delete('/api/ai/threads/:id', (req, res) => {
+  const owner = getAiChatOwner(req);
+  if (owner.viaCookie && !hasValidCsrfGuard(req)) {
+    return res.status(403).json({ detail: 'Invalid request origin.' });
+  }
+  const id = String(req.params.id || '').trim();
+  const thread = AI_CHATS.get(id);
+  if (!thread || thread.ownerKey !== owner.ownerKey) {
+    return res.status(404).json({ detail: 'Chat not found.' });
+  }
+  AI_CHATS.delete(id);
+  saveAiChatsToDisk();
+  deleteAiChatFromCloud(id);
+  res.json({ ok: true });
+});
+
+app.post('/api/ai/chat', async (req, res) => {
+  const owner = getAiChatOwner(req);
+  if (owner.viaCookie && !hasValidCsrfGuard(req)) {
+    return res.status(403).json({ detail: 'Invalid request origin.' });
+  }
+  if (!checkAiRateLimit(owner.ownerKey)) {
+    return res.status(429).json({ detail: 'Too many messages sent quickly. Please wait a minute and try again.' });
+  }
+  const messageText = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  const requestedThreadId = typeof req.body?.threadId === 'string' ? req.body.threadId.trim() : '';
+  const reasoning = Boolean(req.body?.reasoning);
+  const provider = normalizeAiProvider(req.body?.provider);
+  if (!messageText) return res.status(400).json({ detail: 'Please enter a message.' });
+  if (messageText.length > 4000) return res.status(400).json({ detail: 'Message must be 4000 characters or fewer.' });
+
+  let thread = null;
+  if (requestedThreadId) {
+    const existing = AI_CHATS.get(requestedThreadId);
+    if (!existing || existing.ownerKey !== owner.ownerKey) {
+      return res.status(404).json({ detail: 'Chat session not found.' });
+    }
+    thread = existing;
+  }
+
+  const systemPrompt = 'You are TEST AI BOT, the smart, friendly AI assistant built inside the Tie Discord Bot & Web Arena website. Help clearly with coding, Discord server ideas, announcements, chess tips, writing, and everyday questions. Keep replies crisp, accurate, and easy to read. Reply in the same language the user uses (including Hinglish when asked in Hinglish).';
+  const priorMessages = thread ? thread.messages.slice(-20) : [];
+  const normalizedPrior = [];
+  for (const m of priorMessages) {
+    if (normalizedPrior.length === 0 && m.role !== 'user') continue;
+    const last = normalizedPrior[normalizedPrior.length - 1];
+    if (last && last.role === m.role) last.content += '\n\n' + m.text;
+    else normalizedPrior.push({ role: m.role, content: m.text });
+  }
+  if (normalizedPrior.length > 0 && normalizedPrior[normalizedPrior.length - 1].role === 'user') {
+    normalizedPrior.pop();
+  }
+
+  try {
+    let replyText = '';
+    if (provider === 'gemini') {
+      const ai = getGeminiClient();
+      if (!ai) {
+        return res.status(503).json({ detail: 'Gemini is not configured yet. Add GEMINI_API_KEY in Render Environment Variables and try again.' });
+      }
+      const promptInput =
+        normalizedPrior.length === 0
+          ? messageText
+          : ['Conversation so far:', ...normalizedPrior.map((m) => (m.role === 'user' ? 'User: ' : 'TEST AI BOT: ') + m.content), 'User: ' + messageText, 'Reply concisely and helpfully as TEST AI BOT.'].join('\n\n');
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: promptInput,
+        system_instruction: systemPrompt,
+        generation_config: { thinking_level: reasoning ? 'high' : 'low' },
+        store: false,
+      });
+      replyText = (interaction.output_text || '').trim();
+    } else if (provider === 'claude') {
+      const anthropicKey = (process.env.ANTHROPIC_API_KEY || '').trim();
+      if (!anthropicKey) {
+        return res.status(503).json({ detail: 'Claude is not configured yet. Add ANTHROPIC_API_KEY in Render Environment Variables to switch to Claude.' });
+      }
+      const claudeModel = (process.env.CLAUDE_MODEL || '').trim() || 'claude-sonnet-5-6';
+      const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01' },
+        signal: AbortSignal.timeout(45000),
+        body: JSON.stringify({
+          model: claudeModel,
+          max_tokens: reasoning ? 4096 : 2048,
+          system: systemPrompt,
+          messages: [...normalizedPrior, { role: 'user', content: messageText }],
+        }),
+      });
+      const data = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) throw new Error('CLAUDE_ERROR:' + apiRes.status + ':' + (data?.error?.message || 'HTTP ' + apiRes.status));
+      replyText = Array.isArray(data.content) ? data.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim() : '';
+    } else {
+      const xaiKey = (process.env.XAI_API_KEY || '').trim();
+      if (!xaiKey) {
+        return res.status(503).json({ detail: 'Grok is not configured yet. Add XAI_API_KEY in Render Environment Variables to switch to Grok.' });
+      }
+      const grokModel = (process.env.GROK_MODEL || '').trim() || 'grok-4.7';
+      const apiRes = await fetch('https://api.x.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + xaiKey },
+        signal: AbortSignal.timeout(45000),
+        body: JSON.stringify({
+          model: grokModel,
+          messages: [{ role: 'system', content: systemPrompt }, ...normalizedPrior, { role: 'user', content: messageText }],
+        }),
+      });
+      const data = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) throw new Error('GROK_ERROR:' + apiRes.status + ':' + (typeof data?.error === 'string' ? data.error : (data?.error?.message || 'HTTP ' + apiRes.status)));
+      replyText = String(data?.choices?.[0]?.message?.content || '').trim();
+    }
+
+    if (!replyText) {
+      return res.status(502).json({ detail: (provider === 'claude' ? 'Claude' : provider === 'grok' ? 'Grok' : 'Gemini') + ' returned an empty response. Please try again.' });
+    }
+    const now = Date.now();
+    if (!thread) {
+      const cleanTitle = messageText.replace(/\s+/g, ' ').slice(0, 48) + (messageText.length > 48 ? '...' : '');
+      thread = {
+        id: 'chat_' + crypto.randomBytes(8).toString('hex'),
+        ownerKey: owner.ownerKey,
+        username: owner.username,
+        ip: owner.ip,
+        title: cleanTitle || 'New Chat',
+        lastProvider: provider,
+        messages: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+    }
+    thread.username = owner.username || thread.username;
+    thread.ip = owner.ip || thread.ip;
+    thread.lastProvider = provider;
+    thread.messages.push(
+      { id: crypto.randomBytes(6).toString('hex'), role: 'user', text: messageText, createdAt: now },
+      { id: crypto.randomBytes(6).toString('hex'), role: 'assistant', text: replyText, provider, createdAt: Date.now() }
+    );
+    if (thread.messages.length > 100) thread.messages = thread.messages.slice(-100);
+    thread.updatedAt = Date.now();
+    AI_CHATS.set(thread.id, thread);
+    const ownerThreads = Array.from(AI_CHATS.values()).filter((t) => t.ownerKey === owner.ownerKey).sort((a, b) => b.updatedAt - a.updatedAt);
+    for (const old of ownerThreads.slice(30)) {
+      AI_CHATS.delete(old.id);
+      deleteAiChatFromCloud(old.id);
+    }
+    saveAiChatsToDisk();
+    persistAiChatToCloud(thread);
+    recordVisitor(req, owner.username, '/api/ai/chat');
+    res.json({ thread, reply: replyText, provider, providers: getAiProvidersStatus(), configured: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Upstream AI error';
+    console.error('[AI Chat:' + provider + '] Error:', msg);
+    const envName = provider === 'claude' ? 'ANTHROPIC_API_KEY' : provider === 'grok' ? 'XAI_API_KEY' : 'GEMINI_API_KEY';
+    const label = provider === 'claude' ? 'Claude' : provider === 'grok' ? 'Grok' : 'Gemini';
+    if (/API_KEY_INVALID|PERMISSION_DENIED|invalid x-api-key|Incorrect API key|401|403/i.test(msg)) {
+      return res.status(502).json({ detail: label + ' API key error. Please verify ' + envName + '.' });
+    }
+    if (/RESOURCE_EXHAUSTED|rate limit|429/i.test(msg)) {
+      return res.status(429).json({ detail: label + ' quota/rate limit reached right now. Please try again shortly.' });
+    }
+    res.status(502).json({ detail: 'Could not reach ' + label + ' right now. Please try again.' });
+  }
+});
+
 app.post('/api/games', (req, res) => {
   const body = req.body ?? {};
   const mode = body.mode === 'ai' ? 'ai' : 'pvp';
@@ -1677,6 +2421,8 @@ app.post('/api/games', (req, res) => {
     chat: [],
     chatVersion: 0,
     statsRecorded: false,
+    createdAt: now,
+    lastMoveAt: now,
     updatedAt: now,
     anyConnected: source === 'web',
     white: {
@@ -1686,6 +2432,7 @@ app.post('/api/games', (req, res) => {
       joined: whiteJoined,
       claimedBy: whiteClaimedBy,
       connections: 0,
+      everConnected: false,
       lastActiveAt: now,
       left: false,
     },
@@ -1696,6 +2443,7 @@ app.post('/api/games', (req, res) => {
       joined: blackJoined,
       claimedBy: blackClaimedBy,
       connections: 0,
+      everConnected: false,
       lastActiveAt: now,
       left: false,
     },
@@ -1787,15 +2535,25 @@ app.post('/api/games/:id/leave', (req, res) => {
   if (!room) return res.json({ ok: true, deleted: true });
 
   const token = typeof req.body?.token === 'string' ? req.body.token : null;
+  const transient = Boolean(req.body?.transient);
   let seat = null;
   if (token && token === room.white.token) seat = room.white;
   else if (token && room.black.token && token === room.black.token) seat = room.black;
   if (!seat) return res.json({ ok: true, deleted: false });
 
   const now = Date.now();
-  seat.left = true;
   seat.connections = 0;
   seat.lastActiveAt = now;
+
+  if (transient) {
+    if (room.mode === 'ai' && !room.finished) {
+      seat.everConnected = true;
+      scheduleCleanupSoon(AI_DISCONNECT_GRACE_MS + 250);
+    }
+    return res.json({ ok: true, deleted: false, transient: true });
+  }
+
+  seat.left = true;
 
   if (isRoomAbandoned(room, now)) {
     deleteRoom(gameId);
@@ -1853,6 +2611,7 @@ app.get('/api/games/:id/events', (req, res) => {
   else if (token && room.black.token && token === room.black.token) seat = room.black;
   if (seat) {
     seat.connections += 1;
+    seat.everConnected = true;
     seat.lastActiveAt = Date.now();
     seat.left = false;
     room.anyConnected = true;
@@ -1877,6 +2636,9 @@ app.get('/api/games/:id/events', (req, res) => {
     if (seat) {
       seat.connections = Math.max(0, seat.connections - 1);
       seat.lastActiveAt = Date.now();
+      if (room.mode === 'ai' && seat.connections === 0 && !room.finished) {
+        scheduleCleanupSoon(AI_DISCONNECT_GRACE_MS + 250);
+      }
     }
   });
 });
@@ -1983,11 +2745,13 @@ app.post('/api/games/:id/move', (req, res) => {
     room.black.left = false;
     room.black.lastActiveAt = Date.now();
   }
+  const moveNow = Date.now();
   room.fen = chess.fen();
   room.lastMove = lastMove;
   room.lastMoveNote = note;
   room.version += 1;
-  room.updatedAt = Date.now();
+  room.lastMoveAt = moveNow;
+  room.updatedAt = moveNow;
   recomputeStatus(room, chess);
   maybeRecordFinishedRoom(room);
 
@@ -2017,8 +2781,10 @@ app.post('/api/games/:id/undo', (req, res) => {
   room.history = kept;
   room.lastMove = last ? { from: last.from, to: last.to, san: last.san, player: '' } : null;
   room.lastMoveNote = `↶ **${actor}** undid the last move.`;
+  const undoNow = Date.now();
   room.version += 1;
-  room.updatedAt = Date.now();
+  room.lastMoveAt = undoNow;
+  room.updatedAt = undoNow;
   recomputeStatus(room, replay);
 
   broadcastRoom(room);
@@ -2066,8 +2832,10 @@ app.post('/api/games/:id/rematch', (req, res) => {
   room.white.left = false;
   room.black.left = false;
   room.lastMoveNote = '🔄 Rematch started! White moves first.';
+  const rematchNow = Date.now();
   room.version += 1;
-  room.updatedAt = Date.now();
+  room.lastMoveAt = rematchNow;
+  room.updatedAt = rematchNow;
   recomputeStatus(room, fresh);
 
   broadcastRoom(room);
@@ -2086,23 +2854,32 @@ app.get('/api/config', (_req, res) => {
   res.json({ inviteUrl });
 });
 
+const chessHtmlPath = path.join(__dirname, 'public', 'chess.html');
+const indexHtmlPath = path.join(__dirname, 'public', 'index.html');
+function sendChessOrIndex(res) {
+  if (fs.existsSync(chessHtmlPath)) {
+    return res.sendFile(chessHtmlPath);
+  }
+  return res.sendFile(indexHtmlPath);
+}
+
 app.get(['/chess', '/chess/', '/play/:id'], (_req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'chess.html'));
+  sendChessOrIndex(res);
 });
 
 app.get('/', (req, res) => {
   if (req.query && req.query.game) {
-    return res.sendFile(path.join(__dirname, 'public', 'chess.html'));
+    return sendChessOrIndex(res);
   }
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  res.sendFile(indexHtmlPath);
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('*', (req, res) => {
   if (req.query && req.query.game) {
-    return res.sendFile(path.join(__dirname, 'public', 'chess.html'));
+    return sendChessOrIndex(res);
   }
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  res.sendFile(indexHtmlPath);
 });
 
 const port = Number(process.env.PORT || 3000);
