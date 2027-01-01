@@ -1920,16 +1920,29 @@
       </aside>
       <section class="ai-main">
         <div class="ai-topbar">
-          <div class="ai-switch-wrap">
-            <button type="button" id="aiSwitchBtn" class="ai-pill" aria-haspopup="listbox" aria-expanded="false">
-              <span id="aiSwitchDot" class="ai-dot"></span>
-              <span id="aiSwitchLabel">Gemini</span>
-              <span id="aiModeBadge" style="color:#94a3b8;">· Fast</span>
-              <span style="color:#94a3b8;font-size:10px;">▾</span>
-            </button>
-            <div id="aiSwitchMenu" class="ai-switch-menu" role="listbox">
-              <div class="ai-switch-title">Switch AI</div>
-              <div id="aiSwitchOpts"></div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+            <div class="ai-switch-wrap">
+              <button type="button" id="aiSwitchBtn" class="ai-pill" aria-haspopup="listbox" aria-expanded="false">
+                <span id="aiSwitchDot" class="ai-dot"></span>
+                <span id="aiSwitchLabel">Gemini</span>
+                <span id="aiModeBadge" style="color:#94a3b8;">· Fast</span>
+                <span style="color:#94a3b8;font-size:10px;">▾</span>
+              </button>
+              <div id="aiSwitchMenu" class="ai-switch-menu" role="listbox">
+                <div class="ai-switch-title">Switch AI</div>
+                <div id="aiSwitchOpts"></div>
+              </div>
+            </div>
+            <div class="ai-switch-wrap">
+              <button type="button" id="aiPersonaBtn" class="ai-pill" aria-haspopup="listbox" aria-expanded="false">
+                <span id="aiPersonaEmoji" aria-hidden="true">😂</span>
+                <span id="aiPersonaLabel">Funny</span>
+                <span style="color:#94a3b8;font-size:10px;">▾</span>
+              </button>
+              <div id="aiPersonaMenu" class="ai-switch-menu" role="listbox" style="width:274px;max-height:360px;overflow-y:auto;">
+                <div class="ai-switch-title">AI Personality</div>
+                <div id="aiPersonaOpts"></div>
+              </div>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
@@ -1979,12 +1992,31 @@
       const switchLabel = document.getElementById('aiSwitchLabel');
       const switchMenu = document.getElementById('aiSwitchMenu');
       const switchOpts = document.getElementById('aiSwitchOpts');
+      const personaBtn = document.getElementById('aiPersonaBtn');
+      const personaEmoji = document.getElementById('aiPersonaEmoji');
+      const personaLabel = document.getElementById('aiPersonaLabel');
+      const personaMenu = document.getElementById('aiPersonaMenu');
+      const personaOpts = document.getElementById('aiPersonaOpts');
 
       const PROVIDER_META = {
         gemini: { label: 'Gemini', defaultSub: 'Google · gemini-helium' },
         claude: { label: 'Claude', defaultSub: 'Anthropic · claude-sonnet-5-6' },
         grok: { label: 'Grok', defaultSub: 'xAI · grok-4.7' }
       };
+      const PERSONALITY_ORDER = ['funny', 'casual', 'friendly', 'roaster', 'professional', 'chaotic'];
+      const PERSONALITY_META = {
+        funny: { label: 'Funny', short: 'Funny', emoji: '😂', tagline: 'Sharp punchlines, deadpan wit, and snappy 1-2 line comebacks.' },
+        casual: { label: 'Casual', short: 'Casual', emoji: '😎', tagline: 'Relaxed everyday Discord vibe with effortless dry humor.' },
+        friendly: { label: 'Friendly', short: 'Friendly', emoji: '🤝', tagline: 'Warm, supportive friend energy — still witty, never cheesy.' },
+        roaster: { label: 'Roaster', short: 'Roaster', emoji: '🔥', tagline: 'Cheeky, playful burns like close friends teasing each other.' },
+        professional: { label: 'Professional', short: 'Pro', emoji: '💼', tagline: 'Clear, crisp, composed answers with zero robotic filler.' },
+        chaotic: { label: 'Chaotic / Meme', short: 'Chaotic', emoji: '🤪', tagline: 'Dramatic reactions, absurd one-liners, pure Discord meme energy.' }
+      };
+      let personality = 'funny';
+      try {
+        const savedP = localStorage.getItem('tie_ai_personality');
+        if (savedP && PERSONALITY_META[savedP]) personality = savedP;
+      } catch {}
       let provider = 'gemini';
       let providers = {
         gemini: { id: 'gemini', label: 'Gemini', subtitle: 'Google · gemini-helium', configured: false },
@@ -1997,6 +2029,49 @@
       let sending = false;
       let pendingUserText = '';
       let cachedUser = null;
+      function savePersonality(next) {
+        if (!PERSONALITY_META[next]) return;
+        personality = next;
+        try { localStorage.setItem('tie_ai_personality', next); } catch {}
+        updatePersonaUi();
+      }
+      function updatePersonaUi() {
+        const meta = PERSONALITY_META[personality] || PERSONALITY_META.funny;
+        if (personaEmoji) personaEmoji.textContent = meta.emoji;
+        if (personaLabel) personaLabel.textContent = meta.short;
+        if (!personaOpts) return;
+        personaOpts.textContent = '';
+        PERSONALITY_ORDER.forEach((id) => {
+          const info = PERSONALITY_META[id];
+          const opt = document.createElement('button');
+          opt.type = 'button';
+          opt.className = 'ai-switch-opt' + (personality === id ? ' active' : '');
+          opt.style.alignItems = 'flex-start';
+          const left = document.createElement('div');
+          left.style.cssText = 'display:flex;align-items:flex-start;gap:9px;min-width:0;width:100%;';
+          const em = document.createElement('span');
+          em.style.cssText = 'font-size:15px;line-height:1.1;flex-shrink:0;margin-top:2px;';
+          em.textContent = info.emoji;
+          const txts = document.createElement('div');
+          txts.style.minWidth = '0';
+          const nm = document.createElement('div');
+          nm.style.cssText = 'font-size:12.5px;font-weight:600;color:#fff;';
+          nm.textContent = info.label;
+          const sub = document.createElement('div');
+          sub.style.cssText = 'font-size:10.5px;color:#94a3b8;line-height:1.35;margin-top:2px;white-space:normal;';
+          sub.textContent = info.tagline;
+          txts.append(nm, sub);
+          left.append(em, txts);
+          opt.appendChild(left);
+          opt.onclick = () => {
+            savePersonality(id);
+            if (personaMenu) personaMenu.classList.remove('open');
+            if (personaBtn) personaBtn.setAttribute('aria-expanded', 'false');
+            showErr('');
+          };
+          personaOpts.appendChild(opt);
+        });
+      }
       function aiHeaders(extra) {
         const h = Object.assign({ 'X-Requested-With': 'TieAuth' }, extra || {});
         if (window.__tieAuthToken) h.Authorization = 'Bearer ' + window.__tieAuthToken;
@@ -2086,6 +2161,9 @@
               provider = t.lastProvider;
               updateSwitchUi();
             }
+            if (t.lastPersonality && PERSONALITY_META[t.lastPersonality]) {
+              savePersonality(t.lastPersonality);
+            }
             showErr(''); renderSidebar(); renderBody();
           };
           const del = document.createElement('button');
@@ -2164,12 +2242,22 @@
               const b = document.createElement('div');
               b.className = 'ai-msg-bot-bubble';
               const mp = m.provider === 'claude' || m.provider === 'grok' ? m.provider : 'gemini';
+              const tagRow = document.createElement('div');
+              tagRow.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;';
               const tag = document.createElement('div');
               tag.className = 'ai-msg-tag' + (mp === 'gemini' ? '' : ' ' + mp);
+              tag.style.marginBottom = '0';
               tag.textContent = (providers[mp] && providers[mp].label) || PROVIDER_META[mp].label;
+              tagRow.appendChild(tag);
+              if (m.personality && PERSONALITY_META[m.personality]) {
+                const pTag = document.createElement('span');
+                pTag.style.cssText = 'font-size:10px;font-weight:600;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#e2e8f0;';
+                pTag.textContent = PERSONALITY_META[m.personality].emoji + ' ' + PERSONALITY_META[m.personality].short;
+                tagRow.appendChild(pTag);
+              }
               const txt = document.createElement('div');
               txt.textContent = m.text;
-              b.append(tag, txt);
+              b.append(tagRow, txt);
               row.append(ico, b);
               list.appendChild(row);
             }
@@ -2233,7 +2321,7 @@
             method: 'POST',
             credentials: 'include',
             headers: aiHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ message: text, threadId: activeId || undefined, reasoning, provider })
+            body: JSON.stringify({ message: text, threadId: activeId || undefined, reasoning, provider, personality })
           });
           const d = await r.json().catch(() => ({}));
           if (d.providers && typeof d.providers === 'object') {
@@ -2293,13 +2381,27 @@
       };
       switchBtn.onclick = (ev) => {
         ev.stopPropagation();
+        if (personaMenu) { personaMenu.classList.remove('open'); if (personaBtn) personaBtn.setAttribute('aria-expanded', 'false'); }
         const isOpen = switchMenu.classList.toggle('open');
         switchBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
       };
+      if (personaBtn && personaMenu) {
+        personaBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          switchMenu.classList.remove('open');
+          switchBtn.setAttribute('aria-expanded', 'false');
+          const isOpen = personaMenu.classList.toggle('open');
+          personaBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        };
+      }
       document.addEventListener('click', (ev) => {
         if (!switchMenu.contains(ev.target) && ev.target !== switchBtn) {
           switchMenu.classList.remove('open');
           switchBtn.setAttribute('aria-expanded', 'false');
+        }
+        if (personaMenu && personaBtn && !personaMenu.contains(ev.target) && ev.target !== personaBtn) {
+          personaMenu.classList.remove('open');
+          personaBtn.setAttribute('aria-expanded', 'false');
         }
       });
       input.addEventListener('keydown', (ev) => {
@@ -2307,6 +2409,7 @@
       });
       form.onsubmit = (ev) => { ev.preventDefault(); sendMessage(); };
       updateSwitchUi();
+      updatePersonaUi();
       renderBody();
     })();
   </script>
