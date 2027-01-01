@@ -2005,9 +2005,10 @@
 
       function updateSwitchUi() {
         const meta = PROVIDER_META[provider] || PROVIDER_META.gemini;
-        switchLabel.textContent = meta.label;
+        const activeLabel = (providers[provider] && providers[provider].label) || meta.label;
+        switchLabel.textContent = activeLabel;
         switchDot.className = 'ai-dot' + (provider === 'gemini' ? '' : ' ' + provider);
-        input.placeholder = 'Send a message to ' + meta.label + '...';
+        input.placeholder = 'Send a message to ' + activeLabel + '...';
         switchOpts.textContent = '';
         ['gemini', 'claude', 'grok'].forEach((id) => {
           const info = providers[id] || { label: PROVIDER_META[id].label, subtitle: PROVIDER_META[id].defaultSub, configured: false };
@@ -2022,7 +2023,7 @@
           txts.style.minWidth = '0';
           const nm = document.createElement('div');
           nm.style.cssText = 'font-size:12.5px;font-weight:600;color:#fff;';
-          nm.textContent = PROVIDER_META[id].label;
+          nm.textContent = info.label || PROVIDER_META[id].label;
           const sub = document.createElement('div');
           sub.style.cssText = 'font-size:10.5px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
           sub.textContent = info.subtitle || PROVIDER_META[id].defaultSub;
@@ -2165,7 +2166,7 @@
               const mp = m.provider === 'claude' || m.provider === 'grok' ? m.provider : 'gemini';
               const tag = document.createElement('div');
               tag.className = 'ai-msg-tag' + (mp === 'gemini' ? '' : ' ' + mp);
-              tag.textContent = PROVIDER_META[mp].label;
+              tag.textContent = (providers[mp] && providers[mp].label) || PROVIDER_META[mp].label;
               const txt = document.createElement('div');
               txt.textContent = m.text;
               b.append(tag, txt);
@@ -2190,7 +2191,7 @@
           const b = document.createElement('div');
           b.className = 'ai-msg-bot-bubble';
           b.style.color = '#c4b5fd';
-          b.textContent = PROVIDER_META[provider].label + ' is replying...';
+          b.textContent = ((providers[provider] && providers[provider].label) || PROVIDER_META[provider].label) + ' is replying...';
           row.append(ico, b);
           list.appendChild(row);
         }
